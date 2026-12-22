@@ -726,8 +726,8 @@ h.Component _primitive(
   final render = host.render;
   final t = c.theme, p = t.colors;
   const text = h.Component.text;
-  h.Component box(a.Widget? child, Map<String, String> css) =>
-      _el('div', css: css, children: [if (child != null) render(child)]);
+  h.Component box(a.Widget? child, Map<String, String> css, {String? classes}) =>
+      _el('div', classes: classes, css: css, children: [if (child != null) render(child)]);
   if (w is a.ProseTable) return _proseTable(w, host, t);
   if (w is a.LayoutBuilder) return _Layout(host, w);
   if (w is CalendarWeekdays) {
@@ -787,7 +787,9 @@ h.Component _primitive(
         'grid-template-columns': 'minmax(0,1fr)',
         'justify-items': 'start',
       },
-    });
+    }, classes: w.fit == a.FlexFit.tight && w.flex > 0 && child is a.LayoutBuilder
+        ? 'arcane-expanded-layout'
+        : null);
   }
   if (w is a.Wrap) {
     return _el(
@@ -888,6 +890,10 @@ h.Component _primitive(
       a.Container() => child.margin is a.AutoMargin,
       _ => false,
     };
+    final boundedFlex = w.alignment == null &&
+        w.height?.isFinite == true &&
+        child is a.Flex &&
+        child.mainAxisSize == a.MainAxisSize.max;
     return box(w.child, {
       // A bare ArcaneApp can render without a Theme stylesheet.
       if (border != null || w.padding != null) 'box-sizing': 'border-box',
@@ -919,6 +925,13 @@ h.Component _primitive(
           ((child is a.Collection && !child.fillWidth) ||
               (w.height != null && (child is a.Align || autoMargin))))
         'display': 'grid',
+      // Give the flex a definite height so rows can align their children
+      // and columns can divide the remaining space among expanded items.
+      if (boundedFlex) ...{
+        'display': 'grid',
+        'grid-template-columns': 'minmax(0,1fr)',
+        'grid-template-rows': 'minmax(0,1fr)',
+      },
       if (w.alignment != null) ..._alignment(w.alignment!),
       if (b != null) ...{
         'min-width': _px(b.minWidth),
@@ -926,7 +939,9 @@ h.Component _primitive(
         if (b.maxWidth.isFinite) 'max-width': _px(b.maxWidth),
         if (b.maxHeight.isFinite) 'max-height': _px(b.maxHeight),
       },
-    });
+    }, classes: boundedFlex && child.effectiveDirection.axis == a.Axis.vertical
+        ? 'arcane-bounded-column'
+        : null);
   }
   if (w is a.SafeArea) {
     return box(w.child, {

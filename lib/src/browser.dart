@@ -357,9 +357,17 @@ VoidCallback watchViewport(void Function(double top, double bottom) onChange) {
 VoidCallback observe(h.BuildContext c, ValueChanged<BoxConstraints> resize) {
   final node = _element(c);
   if (node == null) return () {};
+  // A tight vertical flex item gets its height from the column and its
+  // siblings. Observe that allocation, independent of the builder's content.
+  final slot = node.parentElement;
+  final bounded = slot != null && slot.matches(
+    '.arcane-bounded-column > * > .arcane-expanded-layout',
+  );
   void update() {
     final area = _occlusion();
-    final height = web.window.innerHeight.toDouble();
+    final height = bounded
+        ? slot.getBoundingClientRect().height.toDouble()
+        : web.window.innerHeight.toDouble();
     final size =
         double.tryParse(
           web.window
@@ -392,6 +400,7 @@ VoidCallback observe(h.BuildContext c, ValueChanged<BoxConstraints> resize) {
       );
     }).toJS,
   )..observe(node);
+  if (bounded) observer.observe(slot);
   final callback = update.toJS;
   web.window.addEventListener('resize', callback);
   web.window.visualViewport?.addEventListener('resize', callback);
