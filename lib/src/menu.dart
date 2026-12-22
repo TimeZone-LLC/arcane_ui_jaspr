@@ -635,7 +635,7 @@ class _MenuState extends h.State<_Menu> {
               'role': field != null ? 'listbox' : 'menu',
               if (field != null) 'data-select-popup': '',
               if (printField) 'data-print-picker': style!.name,
-              if (skin != null) 'data-menu-style': style!.name,
+              if (skin != null) 'data-menu-style': style?.name ?? 'plain',
               if (skin?.hover != null) 'data-menu-hover': '',
               if (anchored) 'data-menu-anchor-width': '',
               if (fitTrigger) 'data-menu-fit-trigger': '',
@@ -667,9 +667,8 @@ class _MenuState extends h.State<_Menu> {
                   'background': 'var(--menu-card)',
                 '--menu-hover': ?skin.hover,
                 '--menu-hover-ink': ?skin.hoverInk,
-                '--menu-danger': _color(
-                  component.theme.colors.roles!.destructive,
-                ),
+                if (component.theme.colors.roles case final roles?)
+                  '--menu-danger': _color(roles.destructive),
               } else ...{
                 'width': '260px',
                 'max-width': 'calc(100vw - 16px)',

@@ -25,6 +25,9 @@ class _MenuSkin {
   static _MenuSkin? forTheme(a.ArcaneTheme theme, a.ArcaneDropdownMenu menu) {
     final bar = menu.inMenubar;
     final contextual = menu is a.ArcaneContextMenu;
+    if (theme.controls != null && theme.controls!.buttonStyle == null) {
+      return _plainMenuSkin(theme);
+    }
     if (theme.colors.roles == null) return null;
     return switch (theme.controls?.buttonStyle) {
       a.ButtonStyleId.ascii || a.ButtonStyleId.win95 => _classicMenuSkin(
@@ -44,6 +47,57 @@ class _MenuSkin {
       null => null,
     };
   }
+}
+
+_MenuSkin _plainMenuSkin(a.ArcaneTheme theme) {
+  final controls = theme.controls!;
+  final colors = theme.colors;
+  final edge = _color(theme.borderColor);
+  final radius = _px(theme.radius);
+  return _MenuSkin(
+    panel: {
+      'width': 'max-content',
+      'min-width': 'min(208px, 100vw - 24px)',
+      'max-width': 'min(480px, 100vw - 24px)',
+      'padding': '5px',
+      'border': '1px solid $edge',
+      'border-radius': radius,
+      'background': _color(colors.surface),
+      'color': _color(colors.ink),
+    },
+    separator: {'height': '1px', 'margin': '4px 6px', 'background': edge},
+    row: (item, checked, destructive) => {
+      'min-height': _px(
+        controls.heightSm > theme.targetSize
+            ? controls.heightSm
+            : theme.targetSize,
+      ),
+      'padding': '4px ${_px(controls.paddingX)}',
+      'font-size': _px(controls.fontSize),
+      'font-weight': '400',
+      'line-height': '1.3',
+      'border': 'none',
+      'border-radius': radius,
+      'background': 'transparent',
+      'color': _color(
+        !item.enabled
+            ? colors.muted
+            : destructive
+            ? colors.textInk(colors.fill(a.ButtonVariant.destructive))
+            : colors.ink,
+      ),
+    },
+    indicators: (checked, radio) => [
+      _el(
+        'span',
+        attrs: {'aria-hidden': 'true'},
+        css: {'width': '16px'},
+        children: [h.Component.text(checked ? (radio ? '●' : '✓') : '')],
+      ),
+    ],
+    hover: _color(colors.accent),
+    hoverInk: _color(colors.onAccent),
+  );
 }
 
 _MenuSkin _modernMenuSkin(
@@ -179,6 +233,11 @@ _MenuSkin _modernMenuSkin(
 }
 
 const _menuSkinCss = '''
+@media (forced-colors:none) {
+  .arcane-ui [data-menu-style=plain] > [data-menu-index]:focus-visible {
+    outline:none;
+  }
+}
 @supports (width:calc-size(max-content,round(up,size,1px))) {
   .arcane-ui [data-menu-intrinsic]{width:calc-size(max-content,round(up,size,1px))!important}
 }
