@@ -26,7 +26,7 @@ jobs:
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: '3.13.7'
-      # pub.dev still has the versions before the ten themes.
+      # Test with the current packages, not the last release.
       - name: Use the other packages from git
         env:
           BRANCH: ${{ inputs.packages || 'main' }}
@@ -35,6 +35,7 @@ jobs:
           dependency_overrides:
             arcane_ui: {git: {url: 'https://github.com/TimeZone-LLC/arcane_ui.git', ref: '$BRANCH'}}
             arcane_ui_theme: {git: {url: 'https://github.com/TimeZone-LLC/arcane_ui_theme.git', ref: '$BRANCH'}}
+            arcane_ui_platform: {git: {url: 'https://github.com/TimeZone-LLC/arcane_ui_platform.git', ref: '$BRANCH'}}
           END
       - run: dart pub get
       - run: dart analyze

@@ -2,11 +2,11 @@ name: arcane_ui_jaspr
 description: Jaspr adapter for shared Arcane UI widgets with HTML rendering, hydration, browser services and responsive layout.
 repository: https://github.com/TimeZone-LLC/arcane_ui_jaspr
 documentation: https://timezone-llc.github.io/arcane_ui_jaspr/
-version: 0.1.0-beta.1
+version: 0.5.0
 environment:
   sdk: ^3.13.0
 dependencies:
-  arcane_ui: ^0.1.0-beta.1
+  arcane_ui: ^0.5.0
   jaspr: ^0.23.5
   web: ^1.1.1
   universal_web: ^1.1.1
