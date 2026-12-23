@@ -65,6 +65,26 @@ a.Widget _tabs(int index, {a.Key? key}) => a.Container(
 );
 
 void main() {
+  testClient('gives the cross of a field 24px under a mouse', (tester) async {
+    await _show(tester, [
+      a.ArcaneDatePicker(
+        label: 'Due',
+        value: DateTime(2026, 9, 9),
+        onChanged: _nothing,
+      ),
+      a.Search(value: 'emma', onChanged: _nothing),
+    ]);
+    final List<web.HTMLElement> crosses = _all('[data-well-clear]');
+    expect(crosses, hasLength(2));
+    for (final web.HTMLElement cross in crosses) {
+      final web.DOMRect target = cross.getBoundingClientRect();
+      expect(target.width, greaterThanOrEqualTo(24));
+      expect(target.height, greaterThanOrEqualTo(24));
+      final web.DOMRect face = cross.firstElementChild!.getBoundingClientRect();
+      expect([face.width, target.right - face.right], [17, 0]);
+    }
+  });
+
   testClient('keeps a month with large text inside a small window', (
     tester,
   ) async {

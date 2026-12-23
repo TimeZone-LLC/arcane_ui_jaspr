@@ -100,6 +100,7 @@ Map<String, String> _toggleFace(ToggleFace face) {
 h.Component _toggleEnd(String bracket) => _el(
   'span',
   attrs: {'aria-hidden': 'true', 'data-toggle-end': ''},
+  css: const {'flex': 'none'},
   children: [h.Component.text(bracket)],
 );
 

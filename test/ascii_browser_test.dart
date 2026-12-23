@@ -170,6 +170,34 @@ void main() {
         expect(words.top - box.top, greaterThanOrEqualTo(12));
       });
 
+      for (final (double slot, double width) in const [
+        (600, 320),
+        (240, 220),
+      ]) {
+        testClient('frames an editor closely in ${slot.toInt()}px', (
+          tester,
+        ) async {
+          await _show(tester, skin, [
+            a.SizedBox(
+              width: slot,
+              child: const a.TextArea(
+                label: 'Notes',
+                minWidth: 280,
+                maxWidth: 320,
+                onChanged: _nothing,
+              ),
+            ),
+          ]);
+          final web.DOMRect editor = _one('textarea').getBoundingClientRect();
+          final web.DOMRect frame = _one(
+            '.au-terminal-field>[data-ascii-frame]',
+          ).getBoundingClientRect();
+          expect(editor.width, closeTo(width, .5));
+          expect(editor.left - frame.left, closeTo(10, .5));
+          expect(frame.right - editor.right, closeTo(10, .5));
+        });
+      }
+
       testClient('marks a date with an error', (tester) async {
         await _show(tester, skin, [
           a.ArcaneDatePicker(

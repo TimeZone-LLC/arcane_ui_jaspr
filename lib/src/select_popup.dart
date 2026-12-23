@@ -75,10 +75,9 @@ Map<String, String> _printSelectOption(
 
 const _selectPopupCss = '''
 .arcane-ui [data-select-trigger]{
-  display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;cursor:pointer;
+  display:block;white-space:normal;overflow-wrap:anywhere;overflow:hidden;cursor:pointer
 }
 .arcane-ui [data-select-trigger]:disabled{cursor:not-allowed}
-.arcane-ui [data-select-trigger][data-default-arrow]{white-space:normal;overflow-wrap:anywhere}
 .arcane-ui [data-select-trigger][data-default-arrow]::after{
   content:"⌄" / "";position:absolute;inset-inline-end:.75rem;top:50%;transform:translateY(-50%)
 }

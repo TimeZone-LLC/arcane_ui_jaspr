@@ -6,7 +6,10 @@ Map<String, String> _meterAttrs(String label, double? amount) => {
   'aria-label': label,
   'aria-valuemin': '0',
   'aria-valuemax': '100',
-  if (amount != null) 'aria-valuenow': '${(amount * 100).round()}',
+  if (amount == null)
+    'aria-busy': 'true'
+  else
+    'aria-valuenow': '${(amount * 100).round()}',
 };
 
 /// A baseline with a stroke every 8px, for the part that is still open.
@@ -608,6 +611,7 @@ final _meterCss =
 .arcane-ui .meter-glass{animation:meter-glass ${hourglassEnds.last}ms steps(1) infinite}
 .arcane-ui .meter-minimal::before{animation:meter-minimal .8s steps(1) infinite;animation-play-state:inherit}
 .arcane-ui .meter-ascii::before{animation:meter-ascii 1s steps(1) infinite;animation-play-state:inherit}
+.arcane-ui [data-spinner]:not([data-motion-visible]){animation-play-state:paused}
 }
 ''';
 

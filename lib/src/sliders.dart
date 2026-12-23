@@ -208,7 +208,37 @@ _Rail _faceRail(MeterFace f, a.ArcaneSlider slider, {required bool off}) {
   );
 }
 
-h.Component _sliderTrack(a.SliderTrack widget, a.BuildContext c) {
+/// Two thumbs on one spot come apart the way they are pulled, whichever of
+/// them took the press.
+class _ThumbPull {
+  bool together = false;
+  bool? upper;
+  void reset({bool together = false}) {
+    this.together = together;
+    upper = null;
+  }
+}
+
+class _SliderTrack extends h.StatefulComponent {
+  final a.SliderTrack track;
+  final a.BuildContext place;
+  const _SliderTrack(this.track, this.place);
+  @override
+  h.State<_SliderTrack> createState() => _SliderTrackState();
+}
+
+class _SliderTrackState extends h.State<_SliderTrack> {
+  final _ThumbPull pull = _ThumbPull();
+  @override
+  h.Component build(h.BuildContext context) =>
+      _drawTrack(component.track, component.place, pull);
+}
+
+h.Component _drawTrack(
+  a.SliderTrack widget,
+  a.BuildContext c,
+  _ThumbPull pull,
+) {
   final a.ArcaneSlider s = widget.slider;
   final a.ArcaneTheme theme = c.theme;
   final a.ArcaneFieldScope? scope = a.ArcaneFieldScope.forControl(c, widget);
@@ -269,11 +299,27 @@ h.Component _sliderTrack(a.SliderTrack widget, a.BuildContext c) {
             if (input.matches(':disabled') || !input.isConnected) return;
             if (!s.isRange) {
               s.change(next);
-            } else if (upper) {
+              return;
+            }
+            if (pull.together && next != value) pull.upper ??= next > value;
+            if (pull.upper ?? upper) {
               s.changeRange(s.effectiveMin, next);
             } else {
               s.changeRange(next, s.effectiveMax);
             }
+          },
+          if (s.isRange) ...{
+            'pointerdown': (_) => pull.reset(together: from == to),
+            'pointerup': (event) {
+              final bool? moved = pull.upper;
+              pull.reset();
+              if (moved == null || moved == upper) return;
+              _focusThumb(
+                (event.target as web.Element).parentElement!,
+                upper: moved,
+              );
+            },
+            'pointercancel': (_) => pull.reset(),
           },
         },
       ),
@@ -293,9 +339,7 @@ h.Component _sliderTrack(a.SliderTrack widget, a.BuildContext c) {
     final double low = (next - s.effectiveMin).abs();
     final double high = (next - s.effectiveMax).abs();
     final bool upper = low == high ? next > s.effectiveMax : high < low;
-    (box.querySelector(
-      'input[data-end=${upper ? 'max' : 'min'}]',
-    ) as web.HTMLElement).focus();
+    _focusThumb(box, upper: upper);
     s.changeRange(upper ? s.effectiveMin : next, upper ? next : s.effectiveMax);
   }
 
@@ -413,6 +457,11 @@ h.Component _sliderTrack(a.SliderTrack widget, a.BuildContext c) {
     ],
   );
 }
+
+void _focusThumb(web.Element track, {required bool upper}) =>
+    (track.querySelector('input[data-end=${upper ? 'max' : 'min'}]')!
+            as web.HTMLElement)
+        .focus();
 
 /// Two grooves across a grip.
 String _grooves(int ink) =>

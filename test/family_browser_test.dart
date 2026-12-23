@@ -1081,6 +1081,178 @@ void main() {
         }
       });
 
+      testClient('shows all words of a select with enlarged text', (
+        tester,
+      ) async {
+        await _show(tester, skin, const [
+          a.SizedBox(
+            width: 240,
+            child: a.ArcaneSelect(
+              label: 'Shelf',
+              placeholder: 'Choose the shelf of this book',
+              options: [a.ArcaneSelectOption(value: 'high', label: 'High')],
+              onChanged: _nothing,
+            ),
+          ),
+        ]);
+        final web.HTMLElement trigger = _one('[data-select-trigger]');
+        final web.HTMLElement root =
+            web.document.documentElement! as web.HTMLElement;
+        root.style.fontSize = '200%';
+        addTearDown(() => root.style.removeProperty('font-size'));
+        final web.DOMRect words = _words(
+          trigger,
+          'Choose the shelf of this book',
+        ).getBoundingClientRect();
+        final web.DOMRect box = trigger.getBoundingClientRect();
+        expect(trigger.scrollWidth, lessThanOrEqualTo(trigger.clientWidth));
+        expect(words.right, lessThanOrEqualTo(box.right));
+        expect(words.bottom, lessThanOrEqualTo(box.bottom));
+      });
+
+      testClient('keeps the marks of a button inside it with enlarged text', (
+        tester,
+      ) async {
+        await _show(tester, skin, [
+          a.SizedBox(
+            width: 240,
+            child: a.ArcaneDatePicker.range(
+              label: 'Loan',
+              rangeValue: a.DateRange(
+                start: DateTime(2026, 12, 14),
+                end: DateTime(2026, 12, 18),
+              ),
+              onRangeChanged: _nothing,
+            ),
+          ),
+          const a.SizedBox(
+            width: 215,
+            child: a.ArcaneToggleButton(
+              label: 'Preview loading state',
+              value: false,
+              onChanged: _nothing,
+            ),
+          ),
+        ]);
+        final web.HTMLElement root =
+            web.document.documentElement! as web.HTMLElement;
+        root.style.fontSize = '200%';
+        addTearDown(() => root.style.removeProperty('font-size'));
+        for (final web.HTMLElement button in [
+          _one('[data-date-trigger]'),
+          _one('[aria-pressed]'),
+        ]) {
+          final web.DOMRect box = button.getBoundingClientRect();
+          final web.Range content = web.document.createRange();
+          for (final web.HTMLElement part in [
+            for (int i = 0; i < button.children.length; i++)
+              button.children.item(i)! as web.HTMLElement,
+          ]) {
+            // Win95 draws its arrow without a character.
+            if (part.textContent!.isEmpty) continue;
+            content.selectNodeContents(part);
+            final web.DOMRect mark = content.getBoundingClientRect();
+            expect(mark.right, lessThanOrEqualTo(box.right - 2));
+            expect(mark.left, greaterThanOrEqualTo(box.left + 2));
+          }
+        }
+      });
+
+      testClient('gives the check boxes of a table room in every size', (
+        tester,
+      ) async {
+        await _show(tester, skin, [
+          a.DataTable<String>(
+            items: const ['Emma', 'Walden'],
+            selectable: true,
+            rowLabel: (String book) => book,
+            columns: [
+              a.DataColumn<String>(
+                header: 'Title',
+                builder: (String book) => a.Text(book),
+              ),
+            ],
+          ),
+        ]);
+        double middle(web.HTMLElement box) {
+          final web.DOMRect rect = box.getBoundingClientRect();
+          return rect.top + rect.height / 2;
+        }
+
+        final List<web.HTMLElement> boxes = _all('td input,th input');
+        expect(boxes, hasLength(3));
+        expect(
+          middle(boxes[1]) - middle(boxes[0]),
+          greaterThanOrEqualTo(24),
+          reason: 'a press must not reach the next box',
+        );
+        final web.HTMLElement root =
+            web.document.documentElement! as web.HTMLElement;
+        root.style.fontSize = '200%';
+        addTearDown(() => root.style.removeProperty('font-size'));
+        final web.HTMLElement label =
+            boxes[1].parentElement! as web.HTMLElement;
+        expect(label.scrollWidth, lessThanOrEqualTo(label.clientWidth + 1));
+      });
+
+      testClient('parts two thumbs on one spot the way they are pulled', (
+        tester,
+      ) async {
+        await _show(tester, skin, [
+          a.ArcaneFormProvider(
+            initialValues: const {'low': 6.0, 'high': 6.0},
+            builder: (a.ArcaneFormContext form) => a.ArcaneSlider.range(
+              label: 'Published',
+              min: 0,
+              max: 10,
+              step: 1,
+              minValue: form.values['low']! as double,
+              maxValue: form.values['high']! as double,
+              onRangeChanged: (double low, double high) {
+                form.setValue('low', low);
+                form.setValue('high', high);
+              },
+            ),
+          ),
+        ]);
+        final [low, high] = _all('input[type=range]')
+            .cast<web.HTMLInputElement>();
+        Future<void> drag(web.HTMLInputElement input, List<int> path) async {
+          input.dispatchEvent(
+            web.PointerEvent(
+              'pointerdown',
+              web.PointerEventInit(bubbles: true),
+            ),
+          );
+          for (final int value in path) {
+            input
+              ..value = '$value'
+              ..dispatchEvent(web.Event('input', web.EventInit(bubbles: true)));
+            await pumpEventQueue();
+          }
+          input.dispatchEvent(
+            web.PointerEvent('pointerup', web.PointerEventInit(bubbles: true)),
+          );
+        }
+
+        List<String> values() => [low.value, high.value];
+        await drag(low, [7, 8]);
+        expect(values(), ['6', '8']);
+        expect(web.document.activeElement, high);
+        await drag(high, [7, 6, 5]);
+        expect(values(), ['6', '6']);
+        await drag(high, [5, 4]);
+        expect(values(), ['4', '6']);
+        await drag(low, [5, 6, 7, 8]);
+        expect(values(), ['6', '6']);
+        // Keys move the thumb in focus and never its neighbor.
+        low
+          ..value = '7'
+          ..dispatchEvent(web.Event('input', web.EventInit(bubbles: true)));
+        await pumpEventQueue();
+        expect(values(), ['6', '6']);
+      });
+
       testClient('shows focus and errors on a field', (tester) async {
         await _show(tester, skin, [
           a.TextInput(label: 'Title', onChanged: _nothing),
@@ -1882,6 +2054,8 @@ void main() {
         final [known, open] = _all('[role=progressbar]');
         expect(known.getAttribute('aria-valuenow'), '40');
         expect(open.getAttribute('aria-valuenow'), isNull);
+        expect(known.getAttribute('aria-busy'), isNull);
+        expect(open.getAttribute('aria-busy'), 'true');
         final bool cells = skin.family == 'ascii';
         final web.Element run = open.querySelector(
           cells ? '.meter-cells' : '[data-meter-run]',
@@ -1900,6 +2074,29 @@ void main() {
         } else {
           expect(_style(run, 'animation-name'), isNot('none'));
         }
+      });
+
+      testClient('rests what loops while it is out of sight', (tester) async {
+        await _show(tester, skin, const [
+          a.SizedBox(height: 3000),
+          a.ArcaneLoadingSpinner(label: 'Loading'),
+          a.ArcaneProgressBar(value: 0, indeterminate: true, label: 'Sync'),
+          a.Button(label: 'Save', loading: true, onPressed: _nothing),
+        ]);
+        final web.Element page = web.document.scrollingElement!;
+        addTearDown(() => page.scrollTop = 0);
+        Set<String> states() => {
+          for (final web.Animation loop in web.document.getAnimations().toDart)
+            if (loop.effect!.getComputedTiming().iterations == double.infinity)
+              loop.playState,
+        };
+        expect(states(), {'paused'});
+        _one('[role=status]')
+            .scrollIntoView(web.ScrollIntoViewOptions(block: 'center'));
+        for (int i = 0; i < 40 && states().contains('paused'); i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+        }
+        expect(states(), {'running'});
       });
 
       testClient('keeps focus on the button that folds a sidebar', (

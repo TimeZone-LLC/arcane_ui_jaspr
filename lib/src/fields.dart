@@ -31,7 +31,7 @@ Map<String, String> _fieldStyle(a.FieldFace f) => {
   else
     'min-height': 'max(${f.height / 16}rem,var(--touch,0px))',
   // Native text layout centers the baseline differently at a fixed height.
-  if (!f.multiline) 'height': f.ascii ? 'auto' : _rem(f.height),
+  if (!f.multiline) 'height': f.ascii || f.select ? 'auto' : _rem(f.height),
   'color': f.classic
       ? 'var(--field-state-ink,${_color(f.ink)})'
       : _color(f.ink),
@@ -228,7 +228,8 @@ Map<String, String> _frameEditor(a.FieldFace f) => {
   if (f.comic) 'margin-block': '-2px -3px',
 };
 
-h.Component _fieldShell(a.FieldFace? f, h.Component field) {
+/// [maxWidth] is the most the editor takes, which the printed frame follows.
+h.Component _fieldShell(a.FieldFace? f, h.Component field, double? maxWidth) {
   if (f == null || (!f.ascii && !f.select)) return field;
   return _el(
     'div',
@@ -236,6 +237,8 @@ h.Component _fieldShell(a.FieldFace? f, h.Component field) {
     attrs: {if (f.ascii && f.select) 'data-opens': ''},
     css: {
       'position': 'relative',
+      if (f.ascii && maxWidth != null)
+        'max-width': _px(maxWidth + 2 * _cellWidth),
       '--field-mark': _color(
         f.ascii
             ? f.palette.primary
@@ -445,9 +448,9 @@ $_shadcnField:is([aria-invalid=true],:has(>[aria-invalid=true])):is(:focus,:focu
 .arcane-ui .au-picker:has([data-select-trigger]:enabled:active)>[data-win95-arrow]{box-shadow:inset 0 0 0 1px var(--edge-shade);padding:1px 0 0 1px}
 .arcane-ui .au-picker:has([data-select-trigger]:disabled)>[data-win95-arrow],
 .arcane-ui button:disabled>[data-win95-arrow]{color:var(--choice-disabled);filter:none}
-/* A finger may land beside the face of a clear button, over the end of the value. */
+/* A press may land beside the face of a clear button, over the end of the value. */
 .arcane-ui [data-well-clear]{
-  flex:none;display:flex;justify-content:flex-end;width:max(var(--well-button),var(--touch));
+  flex:none;display:flex;justify-content:flex-end;width:max(var(--well-button),24px,var(--touch));
   min-width:0;min-height:0;padding:2px 0;border:0;background:transparent;
   --control-hover:none;--control-pressed:none
 }
@@ -594,12 +597,12 @@ h.Component _pickerTrigger(
             'line-height': '1',
             'font-weight': 'normal',
             if (face.baselineIcon) 'display': 'inline-block',
-            if (printDate) 'flex': 'none',
+            // A narrow button would shrink its mark until it crosses the edge.
+            'flex': 'none',
             'color': _color(face.iconInk),
             // The clear button draws the mark, so that it can change with it.
             if (f.comic && clear != null) 'visibility': 'hidden',
             if (f.neon) ...{
-              'flex': 'none',
               'align-self': 'stretch',
               'display': 'grid',
               'place-items': 'center',
@@ -702,12 +705,7 @@ h.Component _pickerTrigger(
                 css: {
                   'flex': '1 1 auto',
                   if (control.empty) ..._hintInk(f),
-                  if (printDate) ...{
-                    'overflow': 'hidden',
-                    'white-space': 'nowrap',
-                    'text-overflow': 'ellipsis',
-                  } else
-                    'overflow-wrap': 'anywhere',
+                  'overflow-wrap': 'anywhere',
                 },
                 children: [_triggerLabel(control)],
               ),
@@ -729,7 +727,7 @@ h.Component _pickerTrigger(
                 ),
               // Inline date icons follow the button text baseline.
               if (face.baselineIcon)
-                _el('span', children: [marker])
+                _el('span', css: const {'flex': 'none'}, children: [marker])
               else
                 marker,
             ],

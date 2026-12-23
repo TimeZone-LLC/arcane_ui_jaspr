@@ -1,5 +1,10 @@
 part of 'package:arcane_ui_jaspr/arcane_ui_jaspr.dart';
 
+bool _pictured(List<a.Widget> content) => content.any(
+  (a.Widget part) =>
+      part is a.CardImage || part is a.Collection && _pictured(part.children),
+);
+
 Map<String, String> _cardStyle(CardFace face, a.Card card, bool interactive) {
   final shadow = face.raised
       ? _raised

@@ -1826,7 +1826,10 @@ h.Component _primitive(
         },
       },
       css: {
-        if (w.fillWidth) 'width': '100%',
+        // A button shrinks to its content, but a picture fills the room it has.
+        if (w.fillWidth ||
+            w.onTap != null && _pictured([?w.child, ...?w.children]))
+          'width': '100%',
         'max-width': '100%',
         'background': _color(w.background(p)),
         // Even a zero-width themed border retains its color for CSS transitions.
@@ -2132,6 +2135,7 @@ h.Component _primitive(
       ],
     );
   }
+  if (w is a.HeldContent) return _Held(w.slot, render(w.child));
   if (w is a.DisclosureContent) {
     if (t.controls.buttonStyle == a.ButtonStyleId.ascii && w.showTreeLines) {
       return _asciiBranch(render(w.child), p.roles?.border ?? p.muted);
@@ -2239,7 +2243,7 @@ h.Component _primitive(
       formContext: c,
     );
   }
-  if (w is a.SliderTrack) return _sliderTrack(w, c);
+  if (w is a.SliderTrack) return _SliderTrack(w, c);
   if (w is a.ArcaneLoadingSpinner) {
     final face = MeterFace.spinner(t, w);
     if (face != null) return _meterSpinner(w, face);
@@ -2437,6 +2441,10 @@ h.Component _primitive(
           (face.classic || face.shadcn || face.studio || face.neon);
       final bool alone = w.prefix == null && w.suffix == null;
       final bool frames = face != null && !face.ascii && !multiline;
+      // The printed frame takes a cell on each side of a multiline editor.
+      final String room = multiline && face?.ascii == true
+          ? 'calc(100% - ${_px(2 * _cellWidth)})'
+          : '100%';
       final field = _Editor(
         multiline ? 'textarea' : 'input',
         key,
@@ -2445,10 +2453,7 @@ h.Component _primitive(
           if (w is a.OtpField)
             'letter-spacing': face?.ascii == true ? '1ch' : '.25em',
           if (w.borderless) 'font-family': 'var(--font-control)',
-          if (w.fullWidth)
-            'width': multiline && face?.ascii == true
-                ? 'calc(100% - ${_px(2 * _cellWidth)})'
-                : '100%',
+          if (w.fullWidth) 'width': room,
           if (face == null)
             ..._controlStyle(w.size.buttonSize)
           else
@@ -2473,7 +2478,7 @@ h.Component _primitive(
             ..._frameEditor(face),
           if (multiline) ...{
             if (w.minWidth != null)
-              'min-width': 'min(100%, ${_px(w.minWidth!)})',
+              'min-width': 'min($room, ${_px(w.minWidth!)})',
             if (w.maxWidth != null)
               'max-width': 'min(100%, ${_px(w.maxWidth!)})',
             if (w.minHeight != null)
@@ -2595,6 +2600,7 @@ h.Component _primitive(
                 ),
           face: face,
           fullWidth: w.fullWidth && action?.width.isFinite != true,
+          maxWidth: multiline ? w.maxWidth : null,
           beside: action == null
               ? null
               : (h.Component editor) => _el(
@@ -2706,7 +2712,7 @@ h.Component _primitive(
   }
 
   if (w is a.Slider) {
-    return _sliderTrack(
+    return _SliderTrack(
       a.SliderTrack(
         a.ArcaneSlider(
           value: w.value,
@@ -3721,6 +3727,7 @@ class _Control {
     h.Component control, {
     a.FieldFace? face,
     bool fullWidth = false,
+    double? maxWidth,
     h.Component Function(h.Component editor)? beside,
   }) => _el(
     'div',
@@ -3747,9 +3754,9 @@ class _Control {
                 },
           children: [h.Component.text(label)],
         ),
-      _Kept(
-        beside?.call(_fieldShell(face, control)) ?? _fieldShell(face, control),
-      ),
+      _Kept(switch (_fieldShell(face, control, maxWidth)) {
+        final h.Component shell => beside?.call(shell) ?? shell,
+      }),
       if (error != null)
         _el(
           'span',
@@ -3773,6 +3780,25 @@ class _Control {
 class _Kept extends h.StatelessComponent {
   final h.Component child;
   const _Kept(this.child) : super(key: const h.ValueKey('editor'));
+
+  @override
+  h.Component build(h.BuildContext context) => child;
+}
+
+/// Content that keeps its element under [slot], see [_Editor].
+class _Held extends h.StatelessComponent {
+  final Object slot;
+  final h.Component child;
+  const _Held(this.slot, this.child);
+
+  @override
+  h.Component build(h.BuildContext context) =>
+      _HeldBody(child, key: h.GlobalObjectKey(slot));
+}
+
+class _HeldBody extends h.StatelessComponent {
+  final h.Component child;
+  const _HeldBody(this.child, {super.key});
 
   @override
   h.Component build(h.BuildContext context) => child;

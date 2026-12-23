@@ -582,11 +582,18 @@ h.Component _dataTable(a.DataTableView view, _Host host, a.ArcaneTheme theme) {
         if (width != null)
           'width': (dense || tight) && selection
               ? 'max(${_px(width)},calc(var(--touch,0px) + ${_px(face.inset * 2)}))'
+              // The three characters of an Ascii box grow with the text.
+              : selection && style == a.ButtonStyleId.ascii
+              ? 'max(${_px(width)},calc(${_rem(3 * .602 * 16)} + 16px))'
               : _px(width),
         'text-align': align,
         // The target of a checkbox is as tall as a row without more padding.
         'padding': dense
-            ? (sort ? '0' : '0 ${_px(face.inset)}')
+            ? (sort
+                  ? '0'
+                  // The line under a row lifts its box by half a pixel. The
+                  // head follows, or the two are less than 24px apart.
+                  : '0 ${_px(face.inset)} ${header && selection ? 1 : 0}px')
             : slim
             ? (selection ? '0' : '4px ${_px(face.inset)}')
             : tight

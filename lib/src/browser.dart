@@ -570,11 +570,12 @@ VoidCallback watchCssAnimation(
 ) {
   final node = _element(context);
   if (node == null) return () {};
-  // The moving part of a progress bar can leave a partially clipped track.
-  // Watch the stationary track so the bar can always return.
-  final target = node.classList.contains('busy-bar')
-      ? node.parentElement ?? node
-      : node;
+  // The moving part of a progress bar can leave its clipped track, and the
+  // blocks of a classic bar start outside of it. Watch the stationary track.
+  final bool runs =
+      node.classList.contains('busy-bar') ||
+      node.classList.contains('meter-march');
+  final web.Element target = runs ? node.parentElement ?? node : node;
   final stop = _observeMotion(target, update);
   return () {
     stop();

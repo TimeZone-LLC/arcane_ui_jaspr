@@ -607,6 +607,34 @@ void main() {
         }
       });
 
+      testClient('fills its slot with a picture card', (tester) async {
+        // At the height of the card this picture is narrower than the slot.
+        final String picture =
+            'data:image/svg+xml,${Uri.encodeComponent('<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"/>')}';
+        for (final a.VoidCallback? onTap in [null, _nothing]) {
+          await _show(
+            tester,
+            skin,
+            a.Align(
+              alignment: a.Alignment.topLeft,
+              child: a.SizedBox(
+                width: 258,
+                child: a.ArcaneImageCard(
+                  imageUrl: picture,
+                  title: 'Walden',
+                  onTap: onTap,
+                ),
+              ),
+            ),
+          );
+          expect(
+            _box(_one('[data-card-style]')).width,
+            closeTo(258, .5),
+            reason: onTap == null ? 'still' : 'tappable',
+          );
+        }
+      });
+
       testClient('leaves the margin of an expanded child free', (tester) async {
         const a.Widget child = a.Expanded(
           child: a.Container(
