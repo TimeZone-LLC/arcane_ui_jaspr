@@ -4,7 +4,8 @@ class _Gesture extends h.StatefulComponent {
   final a.OnGesture gesture;
   final h.Component child;
   final bool disabled;
-  const _Gesture(this.gesture, this.child, this.disabled);
+  final String family;
+  const _Gesture(this.gesture, this.child, this.disabled, this.family);
   @override
   h.State<_Gesture> createState() => _GestureState();
 }
@@ -41,10 +42,13 @@ class _GestureState extends h.State<_Gesture> {
       'div',
       attrs: {
         'role': 'button',
+        'data-tap': component.family,
         if (!component.disabled) 'tabindex': '0' else 'aria-disabled': 'true',
       },
       css: {
         'cursor': component.disabled ? 'default' : 'pointer',
+        'min-height': 'var(--touch,0px)',
+        'align-content': 'center',
         'user-select': 'none',
       },
       events: component.disabled

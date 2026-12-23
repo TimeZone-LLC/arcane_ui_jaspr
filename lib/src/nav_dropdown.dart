@@ -35,6 +35,8 @@ class _NavDropdownState extends h.State<_NavDropdown> {
             ? a.DropdownAlignment.right
             : a.DropdownAlignment.left,
         () => close(restore: false),
+        // Safari leaves the focus on the page after a click on the trigger.
+        onEscape: close,
       );
       if (open) {
         detach = cleanup;
@@ -73,6 +75,11 @@ class _NavDropdownState extends h.State<_NavDropdown> {
   @override
   h.Component build(h.BuildContext context) {
     final menu = component.menu;
+    final a.ButtonStyleId? style = component.theme.colors.roles == null
+        ? null
+        : component.theme.controls.buttonStyle;
+    final bool quiet =
+        style == a.ButtonStyleId.minimalism || style == a.ButtonStyleId.arcane;
     return _el(
       'div',
       css: {'width': 'fit-content', 'max-width': '100%'},
@@ -99,7 +106,7 @@ class _NavDropdownState extends h.State<_NavDropdown> {
       },
       children: [
         _button(
-          menu.trigger(() {
+          menu.trigger(component.theme, () {
             if (open && !transient) {
               close();
             } else {
@@ -110,8 +117,8 @@ class _NavDropdownState extends h.State<_NavDropdown> {
           component.host,
           formContext: _context(context, component.host),
           attributes: {
-            'data-nav-trigger':
-                component.theme.controls?.buttonStyle?.name ?? '',
+            if (!quiet)
+              'data-nav-trigger': _menuFamily(component.theme)?.name ?? '',
             'aria-expanded': '$open',
             if (open) 'aria-controls': id,
           },
@@ -119,22 +126,37 @@ class _NavDropdownState extends h.State<_NavDropdown> {
         if (open)
           _el(
             'nav',
-            attrs: {'id': id, 'popover': 'manual', 'aria-label': menu.label},
+            attrs: {
+              'id': id,
+              'popover': 'manual',
+              'tabindex': '-1',
+              'aria-label': menu.label,
+              if (style != null) 'data-floating-style': style.name,
+            },
             css: {
               'position': 'fixed',
               'right': 'auto',
               'bottom': 'auto',
               'z-index': '1000',
               'margin': '0',
+              'overflow-y': 'auto',
+              if (style == null) ...{
+                'border': '1px solid var(--muted)',
+                'border-radius': 'var(--radius)',
+                'background': 'var(--surface)',
+                'color': 'var(--ink)',
+                'box-shadow': '0 6px 22px rgba(0,0,0,.14)',
+              } else
+                ..._menuPaper(component.theme, style),
+              // The press area of the last link reaches past its face.
+              'padding': switch (style) {
+                a.ButtonStyleId.ascii => '4px 10px',
+                a.ButtonStyleId.studio => '4px',
+                _ => '12px',
+              },
               'width': _px(menu.width),
               'max-width': 'calc(100vw - 16px)',
-              'padding': '10px',
-              'border': '1px solid var(--muted)',
-              'border-radius': 'var(--radius)',
-              'background': 'var(--surface)',
-              'color': 'var(--ink)',
-              'overflow-y': 'auto',
-              'box-shadow': '0 6px 22px rgba(0,0,0,.14)',
+              ...browser.popupSize(id),
             },
             events: {
               'focusin': (_) => transient = false,

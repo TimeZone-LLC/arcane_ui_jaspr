@@ -5,95 +5,74 @@ _MenuSkin _classicMenuSkin(
   required bool bar,
   required bool contextual,
 }) {
-  final ascii = theme.controls?.buttonStyle == a.ButtonStyleId.ascii;
-  final dropdown = !bar && !contextual;
-  final terminalContext = ascii && contextual;
+  final ascii = theme.controls.buttonStyle == a.ButtonStyleId.ascii;
   final minimum = ascii
       ? 200
       : bar
       ? 180
       : 160;
   final p = theme.colors.roles!;
-  final dark = p.isDark;
-  final shadow = dark ? '#1c1c1c' : '#808080';
-  final rim = dark ? '#646464' : '#dfdfdf';
-  const highlight = 'var(--choice-highlight)';
   final ink = _color(p.popoverForeground);
-  final selection = dark && p.primary == 0xff000080
-      ? '#254f98'
-      : _color(p.primary);
 
   return _MenuSkin(
     panel: {
-      'width': dropdown ? '420px' : 'max-content',
-      if (!dropdown) 'min-width': 'min(${minimum}px, calc(100vw - 16px))',
+      'width': 'max-content',
+      'min-width': 'min(${minimum}px, calc(100vw - 16px))',
       'max-width': 'calc(100vw - 16px)',
-      'padding': ascii ? '1.4rem' : '2px',
+      'padding': ascii ? '0' : '3px',
       'border': 'none',
       'border-radius': '0',
       'background': _color(p.popover),
-      'color': ink,
-      'font-family': ascii
-          ? _artFont
-          : dark
-          ? 'Akzidenz-GroteskPro, sans-serif'
-          : _family('Pixelated MS Sans Serif'),
-      'font-size': '1rem',
-      'font-weight': '400',
-      'line-height': '1.6',
       if (ascii)
-        '--menu-rule':
-            'color-mix(in srgb,${_color(p.primary)} 56%,${_color(p.background)})'
-      else
-        'box-shadow':
-            'inset -1px -1px #000,inset 1px 1px $rim,inset -2px -2px $shadow,inset 2px 2px $highlight',
+        ..._cellPanel(
+          paper: _color(p.background),
+          line: _color(p.border),
+          mark: _Mark.star,
+          markColor: _color(p.warning),
+        ),
+      'color': ink,
+      'font-family': ascii ? _artFont : 'var(--font-sans)',
+      'font-size': ascii ? '1rem' : '.875rem',
+      'font-weight': '400',
+      'line-height': ascii ? '1.6' : '${16 / 14}',
+      if (!ascii) 'box-shadow': _window,
     },
     separator: ascii
-        ? {
-            if (!dropdown) 'display': 'none',
-            'overflow': 'hidden',
-            'white-space': 'pre',
-            'color': 'var(--menu-rule)',
-          }
+        ? {'margin': '8px 0', 'border-top': '1px dashed ${_color(p.border)}'}
         : {
             'height': '2px',
-            'margin': '3px 2px',
-            'box-shadow': 'inset 0 1px $shadow,inset 0 2px $highlight',
+            'margin': '3px 1px',
+            'box-shadow':
+                'inset 0 1px var(--edge-shade),inset 0 2px var(--edge-high)',
           },
-    hover: ascii ? 'transparent' : selection,
-    hoverInk: ascii
-        ? _color(p.secondaryForeground)
-        : _color(p.primaryForeground),
+    // Reverse video marks the row under the cursor.
+    hover: ascii ? ink : _color(p.primary),
+    hoverInk: _color(ascii ? p.background : p.primaryForeground),
+    heading: {if (ascii) 'color': _color(p.secondaryForeground)},
     row: (item, checked, destructive) => {
-      'gap': ascii ? '10px' : '.5rem',
-      'min-height': ascii
-          ? (dropdown ? '0' : '44px')
-          : (contextual ? '0' : 'var(--win95-command-height, 0px)'),
-      'padding': switch ((ascii, bar, contextual)) {
-        (false, _, _) => '2px 22px 2px 8px',
-        (true, true, _) => '8px 10px',
-        (true, _, true) => '.4rem .7rem',
-        _ => '8px 12px',
-      },
-      if (terminalContext)
-        'align-items': 'flex-start'
+      'gap': ascii ? '10px' : '4px',
+      'min-height': ascii ? 'max(34px,var(--touch,0px))' : '20px',
+      // Every Win95 label starts behind the column of icons and check marks.
+      'padding': ascii ? '4px 10px' : '2px 12px',
+      if (!ascii)
+        'padding-inline-start': item.icon == null ? '24px' : '4px'
       else if (checked != null)
-        'padding-inline-start': ascii ? '36px' : '24px',
+        'padding-inline-start': '4ch',
       'font-family': 'inherit',
-      'font-size': ascii && !contextual ? '.875rem' : '1rem',
+      'font-size': '.875rem',
       'font-weight': '400',
-      'line-height': ascii ? '1.6' : '1.5',
+      'line-height': ascii ? '1.7' : '${16 / 14}',
       'text-decoration': 'none',
       'border': 'none',
       'border-radius': '0',
       'background': 'transparent',
-      'color': ascii && dropdown && destructive ? _color(p.destructive) : ink,
-      'cursor': ascii && (!bar || checked != null) ? 'pointer' : 'default',
+      'color': ascii && destructive ? _color(p.destructive) : ink,
+      'cursor': 'pointer',
       if (!item.enabled) ...{
         'color': ascii ? _color(p.mutedForeground) : 'var(--choice-disabled)',
-        'opacity': ascii && !contextual ? '.5' : '1',
         'pointer-events': 'none',
-        if (!ascii) 'text-shadow': '1px 1px $highlight',
+        'opacity': '1',
+        if (!ascii) 'text-shadow': '1px 1px var(--choice-highlight)',
       },
     },
     indicators: (checked, radio) => [
@@ -103,15 +82,8 @@ _MenuSkin _classicMenuSkin(
           attrs: {'aria-hidden': 'true'},
           css: {
             'position': 'absolute',
-            // Context checks sit in the panel gutter, outside the row.
-            'inset-inline-start': terminalContext
-                ? 'calc(6px - 1.4rem)'
-                : ascii && bar
-                ? '10px'
-                : '6px',
-            if (ascii)
-              'color': contextual ? 'currentColor' : ink
-            else ...{
+            'inset-inline-start': ascii ? '10px' : '8px',
+            if (!ascii) ...{
               'inset-block': '0',
               'margin-block': 'auto',
               if (radio) ...{
@@ -126,49 +98,41 @@ _MenuSkin _classicMenuSkin(
                 'height': '7px',
                 'background': 'currentColor',
                 'mask':
-                    'url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 7 7\'%3E'
-                    '%3Cpath d=\'M0 3h1v2H0zM1 4h1v2H1zM2 5h1v2H2zM3 4h1v2H3zM4 3h1v2H4zM5 2h1v2H5zM6 1h1v2H6z\'/%3E'
-                    '%3C/svg%3E") 0 0/7px 7px no-repeat',
+                    '${_pixelImage(7, 7, '<path d="$_win95Tick"/>')} 0 0/7px 7px no-repeat',
               },
             },
           },
-          children: [
-            if (ascii)
-              _el(
-                'span',
-                css: {
-                  'display': 'inline-grid',
-                  'place-items': 'center',
-                  'min-width': '1em',
-                  'line-height': '1',
-                  'font-size': radio ? '16px' : '12px',
-                },
-                children: [h.Component.text(radio ? '●' : '✓')],
-              ),
-          ],
+          children: [if (ascii) h.Component.text(radio ? '●' : '×')],
         ),
     ],
   );
 }
 
-h.Component _asciiMenuRule(String edge) =>
-    _el('span', attrs: {'aria-hidden': 'true', 'data-menu-rule': edge});
-
 final _classicMenuCss =
     '''
-.arcane-ui [data-menu-style=ascii]{--menu-line:"${'─' * 160}"}
-.arcane-ui [data-menu-rule]{
-  display:grid;grid-template-columns:minmax(0,1fr) auto;contain:inline-size;
-  white-space:pre;color:var(--menu-rule);user-select:none
+.arcane-ui [data-menu-style=ascii]>[data-menu-destructive]:not(:disabled)$_lit{
+  background:var(--menu-danger)!important
 }
-.arcane-ui [data-menu-rule]::before{overflow:hidden}
-.arcane-ui [data-menu-rule=top]::before{content:"╭─ ✦ " var(--menu-line) / ""}
-.arcane-ui [data-menu-rule=top]::after{content:"╮" / ""}
-.arcane-ui [data-menu-rule=bottom]::before{content:"╰" var(--menu-line) / ""}
-.arcane-ui [data-menu-rule=bottom]::after{content:"╯" / ""}
-.arcane-ui [data-menu-style=ascii]>[role=separator]::before{content:var(--menu-line) / ""}
-.arcane-ui [data-menu-style=ascii]:not([data-context-panel],[data-menubar-panel])>:is([aria-checked],[aria-selected]):enabled:is(:hover,:focus-visible){
-  text-decoration:underline!important;text-underline-offset:.28em
+.arcane-ui [data-menu-style=ascii]>[data-menu-index]:not(:disabled):is($_lit,[aria-expanded=true]) *{color:inherit!important}
+.arcane-ui [data-menu-style=win95] [role^=menuitem] :is(kbd,small){color:inherit!important;font-size:1em!important}
+.arcane-ui [data-menu-style=win95] [role^=menuitem] kbd{padding-inline-start:16px}
+.arcane-ui [data-menu-style=win95] [role=presentation]{padding-block:2px!important;padding-inline:24px 12px!important;font-size:1em!important}
+.arcane-ui [data-menu-style=win95]>[data-menu-index]:focus-visible{outline:none}
+/* The row of an open submenu keeps its bar, so dots tell which of the two bars has focus. */
+.arcane-ui [data-menu-style=win95]>[role=option]:focus-visible,
+.arcane-ui [data-menu-style=win95]>[aria-expanded=true]:focus-visible,
+.arcane-ui [data-menu-style=win95][data-menu-flyout]>[data-menu-index]:focus-visible{outline:1px dotted currentColor;outline-offset:-1px}
+/* One row of a list carries the bar: under the pointer, else in focus, else the value. */
+.arcane-ui :is([data-menu-style=win95],[data-menu-style=win95] *)[role=listbox]{
+  &:has(>[role=option]:enabled:is(:hover,:focus-visible)){--row-value:transparent;--row-value-ink:currentColor}
+  &>[role=option]:enabled:is(:hover,:focus-visible){--row-note:currentColor}
 }
-.arcane-ui [data-menu-style=win95] [role^=menuitem] :is(kbd,small,svg){color:inherit!important}
+.arcane-ui [data-combobox-popup][data-menu-style=win95] [role=listbox]:has(>[role=option]:enabled:hover)>[role=option]:focus-visible:not(:hover){
+  --row-note:var(--muted);background:transparent!important;color:inherit!important
+}
+.arcane-ui [data-win95-more]{flex:none;width:16px;height:16px;margin-inline-end:-8px;background:currentColor;mask:${_pixelMask(_arrowRight)}}
+.arcane-ui [data-win95-more=back]{margin:0;scale:-1 1}
+.arcane-ui span:has(>[data-win95-more=back]){position:absolute;inset-inline-start:4px}
+.arcane-ui [data-win95-more]:dir(rtl){scale:-1 1}
+.arcane-ui [data-win95-more=back]:dir(rtl){scale:1 1}
 ''';

@@ -1,0 +1,5 @@
+# A headless browser on a machine without a mouse reports none.
+override_platforms:
+  chrome:
+    settings:
+      arguments: --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4

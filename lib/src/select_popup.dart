@@ -1,53 +1,75 @@
 part of 'package:arcane_ui_jaspr/arcane_ui_jaspr.dart';
 
 Map<String, String> _printSelectPanel(a.ArcaneTheme theme) => {
-  ..._printMenuSkin(theme, bar: false, contextual: false).panel,
+  ...(theme.controls.buttonStyle == a.ButtonStyleId.neucomic
+          ? _comicMenuSkin(theme, bar: false, contextual: false)
+          : _printMenuSkin(theme, bar: false, contextual: false))
+      .panel,
   'width': '192px',
   'max-height': '320px',
   'overflow-y': 'auto',
-  // Keep both select and combobox rows aligned when a filter changes
-  // whether the list needs a scrollbar.
-  'scrollbar-gutter': 'stable',
   'overscroll-behavior': 'contain',
   'font-size': '1rem',
   'font-weight': '400',
-  '--picker-fill': _color(theme.colors.roles!.muted),
+  if (theme.controls.buttonStyle == a.ButtonStyleId.neubrutalism)
+    ..._brutalPick(theme.colors.roles!)
+  else ...{
+    '--picker-fill': 'var(--comic-caption)',
+    '--picker-ink': 'var(--comic-caption-ink)',
+    '--print-menu-edge': 'var(--comic-line)',
+  },
 };
+
+Map<String, String> _brutalPick(a.ThemePalette p) => {
+  '--picker-fill': _color(p.primary),
+  '--picker-ink': _color(p.primaryForeground),
+  '--print-menu-edge': _color(p.slabLine(p.primary)),
+  '--print-menu-lift': '2px 2px ${_color(p.border)}',
+};
+
+h.Component _brutalPicked() => _el(
+  'span',
+  attrs: {'aria-hidden': 'true'},
+  css: {'font': '16px/1 ArcaneLucide', 'order': '1', 'flex': 'none'},
+  children: [h.Component.text(a.ArcaneIcon.check().character)],
+);
 
 Map<String, String> _printSelectOption(
   a.ArcaneTheme theme, {
   required bool selected,
   required bool disabled,
 }) {
-  final comic = theme.controls!.buttonStyle == a.ButtonStyleId.neucomic;
   final p = theme.colors.roles!;
+  if (theme.controls.buttonStyle == a.ButtonStyleId.neucomic) {
+    return {
+      ..._comicRow(p, on: selected, enabled: !disabled),
+      'display': 'flex',
+      'align-items': 'center',
+      'position': 'relative',
+      'min-height': 'var(--touch,0px)',
+      'padding': '8px 10px',
+      'padding-inline-start': '34px',
+      'text-align': 'start',
+    };
+  }
   return {
     'display': 'flex',
     'align-items': 'center',
     'gap': '.75rem',
     'width': 'calc(100% - 8px)',
-    'min-height': '0',
+    'min-height': 'var(--touch,0px)',
     'margin': '2px 4px',
     'padding': '.625rem .875rem',
-    'font-family': 'Akzidenz-GroteskPro, sans-serif',
-    'font-size': '.875rem',
-    'line-height': comic ? '1.4' : 'normal',
-    'font-weight': selected ? (comic ? '800' : '700') : '600',
+    'font-family': 'var(--font-control)',
+    'font-size': '.9375rem',
+    'line-height': 'normal',
+    'font-weight': '700',
     'text-align': 'start',
     'color': _color(p.foreground),
-    'background': !selected
-        ? 'transparent'
-        : comic
-        ? (p.isDark ? '#383d44' : '#e5dfd2')
-        : 'var(--picker-fill)',
-    'border':
-        '2px solid ${selected ? 'var(--print-menu-edge)' : 'transparent'}',
-    'border-radius': comic ? '1px' : '0',
-    if (selected && !comic) ...{
-      'transform': 'translate(-1px,-1px)',
-      'box-shadow': 'var(--print-menu-lift)',
-    },
-    if (disabled) ...{'opacity': comic ? '.45' : '.5', 'cursor': 'not-allowed'},
+    'background': selected ? _color(p.muted) : 'transparent',
+    'border': '2px solid ${selected ? _color(p.border) : 'transparent'}',
+    'border-radius': '0',
+    if (disabled) ...{'opacity': '.5', 'cursor': 'not-allowed'},
   };
 }
 
@@ -60,15 +82,12 @@ const _selectPopupCss = '''
 .arcane-ui [data-select-trigger][data-default-arrow]::after{
   content:"⌄" / "";position:absolute;inset-inline-end:.75rem;top:50%;transform:translateY(-50%)
 }
-.arcane-ui [data-print-picker] [role=option]:not(:disabled,[aria-disabled=true]):is(:hover,:focus-visible,[data-highlighted=true]){
+.arcane-ui [data-print-picker] [role=option]:not(:disabled,[aria-disabled=true]):is(:hover,:focus-visible){
   background:var(--picker-fill)!important;border-color:var(--print-menu-edge)!important;
+  color:var(--picker-ink)!important
+}
+.arcane-ui [data-print-picker=neubrutalism] [role=option]:not(:disabled,[aria-disabled=true]):is(:hover,:focus-visible){
   box-shadow:var(--print-menu-lift);transform:translate(-1px,-1px)
-}
-.arcane-ui [data-print-picker=neucomic] [role=option]:focus-visible{
-  transform:none;outline:2px solid currentColor;outline-offset:0
-}
-.arcane-ui [data-print-picker=neubrutalism] [role=option]:focus-visible{
-  outline:3px solid currentColor;outline-offset:0
 }
 @media(prefers-reduced-motion:no-preference){
   .arcane-ui [data-print-picker]{transform-origin:center top;animation:arcane-print-menu-enter var(--print-menu-enter,0s)}
@@ -94,7 +113,13 @@ class _SelectField {
   _MenuSkin printSkin(a.ArcaneTheme theme) => _MenuSkin(
     panel: _printSelectPanel(theme),
     separator: const {},
-    indicators: (_, _) => const [],
+    indicators: (checked, _) => [
+      if (checked)
+        if (face!.brutal)
+          _brutalPicked()
+        else
+          _menuMark(radio: true, start: '12px'),
+    ],
     row: (item, checked, _) => _printSelectOption(
       theme,
       selected: checked == true,
@@ -167,12 +192,14 @@ class _SelectField {
         'text-align': 'start',
         if (field != null || model.fullWidth) 'width': '100%',
         if (field == null) ...{
-          ..._controlStyle(theme, model.size.buttonSize),
+          ..._controlStyle(model.size.buttonSize),
           'position': 'relative',
           'font-weight': 'inherit',
           'padding-inline-end': '2rem',
-        } else
+        } else ...{
           ..._fieldStyle(field),
+        },
+        if (selected == null) ..._hintInk(field),
       },
       events: events,
       children: [h.Component.text(selected?.label ?? model.placeholder ?? '')],

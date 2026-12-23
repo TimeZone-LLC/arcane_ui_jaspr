@@ -10,45 +10,38 @@ h.Component _disclosureTrigger(
   final ink = w.chevronColor == null
       ? face.iconInk
       : w.chevronInk(theme.colors);
-  final high = _color(face.high);
-  final low = _color(face.low);
-  final mid = face.dark ? '#646464' : '#dfdfdf';
-  final up =
-      'inset -1px -1px #000,inset 1px 1px $high,inset -2px -2px $low,inset 2px 2px $mid';
-  final down =
-      'inset -1px -1px $high,inset 1px 1px #000,inset -2px -2px $mid,inset 2px 2px $low';
   h.Component marker() => _el(
     'span',
     attrs: {'aria-hidden': 'true', 'data-disclosure-icon': ''},
     css: {
       'display': 'inline-flex',
-      'align-items': face.iconTopInset > 0 ? 'flex-start' : 'center',
-      if (face.iconTopInset > 0) 'padding-top': _px(face.iconTopInset),
+      'align-items': 'center',
       'justify-content': 'center',
       'flex': 'none',
       'box-sizing': 'border-box',
-      if (!face.intrinsicMarker) ...{
-        // The terminal marker is a text cell. Use its actual font advance.
-        'width': face.ascii ? 'auto' : _px(face.iconWidth),
-        'height': _px(face.iconHeight),
-      },
+      // The terminal marker is a text cell. Use its actual font advance.
+      'width': face.ascii ? 'auto' : _px(face.iconWidth),
+      'height': _px(face.iconHeight),
       'color': _color(ink),
+      if (face.minimal) 'font-family': 'var(--font-control)',
       'font-size': _px(face.iconSize),
-      'line-height': '${face.iconLineHeight}',
-      'font-weight': face.classic ? '700' : '400',
-      if (face.bevel) ...{
-        'border': '1px solid $low',
-        'background': _color(face.well),
+      'line-height': '1',
+      'font-weight': '400',
+      if (face.boxed) ...{
+        'border': '1px solid var(--edge-branch)',
+        'background':
+            '${_treeMark(face.colors, w.expanded)} ${_color(face.well)}',
       },
-      if (face.comic) ...{
-        'border-radius': '50%',
-        'background': _color(face.colors.card),
-      },
-      'transform': 'rotate(${face.turns(w.expanded)}turn)',
-      if (!theme.reducedMotion) 'transition': 'transform 180ms ease',
+      'transform':
+          'rotate(calc(${face.turns(w.expanded)}turn * var(--flow,1)))',
+      if (!theme.reducedMotion)
+        'transition':
+            'transform ${face.studio ? 'var(--transition)' : '180ms ease'}',
     },
     children: [
-      if (icon == null)
+      if (face.boxed)
+        ...const <h.Component>[]
+      else if (icon == null)
         render(a.ArcaneIcon.chevronDown(size: a.IconSize.sm))
       else
         h.Component.text(icon),
@@ -72,7 +65,7 @@ h.Component _disclosureTrigger(
       'gap': _px(face.iconGap),
       'padding': '${_px(face.vertical)} ${_px(face.horizontal)}',
       'width': '100%',
-      'min-height': '0',
+      'min-height': 'var(--touch,0px)',
       'font-family': 'inherit',
       'text-transform': 'none',
       'text-align': 'start',
@@ -86,23 +79,30 @@ h.Component _disclosureTrigger(
           : _px(face.radius),
       'cursor': 'pointer',
       '--disclosure-hover': _color(face.hoverFill),
+      if (face.neon)
+        ..._neonHeld(face.colors, face.colors.foreground, face.fill),
       '--disclosure-primary': _color(face.colors.primary),
       '--control-lift': 'none',
       '--control-push': 'none',
-      '--control-hover': face.bevel ? up : 'none',
-      '--control-pressed': face.bevel ? down : 'none',
-      if (face.bevel) '--disclosure-raised': up,
+      '--control-hover': face.bevel ? _raised : 'none',
+      '--control-pressed': face.bevel
+          ? _pressed
+          : face.book && !face.underline
+          ? _deboss
+          : face.shadcn && face.horizontal > 0
+          ? _shadcnWash(5)
+          : 'none',
+      if (face.shadcn && face.horizontal == 0)
+        '--control-pressed-opacity': '.7',
+      if (face.bevel) '--disclosure-raised': _raised,
+      if (face.studio || face.ascii) '--disclosure-held': _color(face.heldFill),
     },
     children: [
       if (w.showChevron && face.leading) marker(),
       _el(
         'span',
         attrs: {'data-disclosure-summary': ''},
-        css: {
-          'min-width': '0',
-          'display': 'grid',
-          'flex': face.inline ? '0 1 auto' : '1 1 auto',
-        },
+        css: {'min-width': '0', 'display': 'grid', 'flex': '1 1 auto'},
         children: [render(w.summary)],
       ),
       if (w.showChevron && !face.leading) marker(),
@@ -110,7 +110,45 @@ h.Component _disclosureTrigger(
   );
 }
 
+/// Joins an open panel to the middle of the mark above it.
+h.Component _asciiBranch(h.Component child, int line) => _el(
+  'div',
+  css: {
+    'min-width': '0',
+    'display': 'grid',
+    'position': 'relative',
+    'padding-inline-start': '38.5px',
+  },
+  children: [
+    child,
+    _el(
+      'span',
+      attrs: {'aria-hidden': 'true', 'data-disclosure-branch': ''},
+      css: {
+        'position': 'absolute',
+        'inset-inline-start': '14px',
+        'top': '0',
+        'width': '16px',
+        'height': '14px',
+        'box-sizing': 'border-box',
+        'border': '1.5px solid ${_color(line)}',
+        'border-block-start': '0',
+        'border-inline-end': '0',
+        'pointer-events': 'none',
+      },
+    ),
+  ],
+);
+
+/// The five pixel plus or minus of a tree node.
+String _treeMark(a.ThemePalette palette, bool expanded) {
+  final String ink = _color(palette.foreground);
+  final String bar = 'M2 4h5v1H2z';
+  return '${_pixelImage(9, 9, '<path fill="$ink" d="$bar${expanded ? '' : 'M4 2h1v5H4z'}"/>')} center/9px 9px no-repeat';
+}
+
 const _disclosureCss = '''
+.arcane-ui [data-disclosure-icon]:dir(rtl){--flow:-1}
 .arcane-ui button[data-disclosure]{box-shadow:var(--disclosure-raised,none)}
 @media (hover:hover){
   .arcane-ui button[data-disclosure]:hover{background-color:var(--disclosure-hover)!important}

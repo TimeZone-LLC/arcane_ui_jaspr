@@ -69,20 +69,15 @@ class _DatePopupState extends h.State<_DatePopup> {
     );
     return _el(
       'div',
-      css: {
-        if (field.minimal || field.shadcn) ...{
-          '--date-hover': _color(field.palette.accent),
-          '--date-hover-ink': _color(field.palette.accentForeground),
-        },
-      },
+      css: _pickerStack(face, control.gap),
       children: [
-        _pickerTrigger(trigger, face, {
-          ..._fieldAttributes(scope, trigger.id),
-          'data-date-trigger': field.style.name,
+        _pickerTrigger(trigger, face, component.theme, {
+          ..._pickerAttributes(scope, trigger, '$id-note'),
           if (panel.isOpen) 'aria-controls': id,
-        }, scope?.disabled == true),
+        }),
         for (final extra in control.children)
-          if (extra != trigger && extra != panel) host.render(extra),
+          if (extra != trigger && extra != panel)
+            host.render(_pickerNote(extra, '$id-note')),
         if (panel.isOpen)
           _el(
             'div',
@@ -96,8 +91,11 @@ class _DatePopupState extends h.State<_DatePopup> {
               if (field.brutal || field.comic)
                 'data-menu-style': field.style.name,
             },
-            css: _dateSurface(field, component.theme),
-            children: [host.render(CalendarPopup(child: panel.child!))],
+            css: {
+              ..._dateSurface(field, component.theme),
+              ...browser.popupSize(id),
+            },
+            children: [host.render(panel.child!)],
           ),
       ],
     );
@@ -106,65 +104,115 @@ class _DatePopupState extends h.State<_DatePopup> {
 
 Map<String, String> _dateSurface(a.FieldFace field, a.ArcaneTheme theme) {
   final palette = field.palette;
-  final dark = palette.isDark;
-  final print = field.comic || field.brutal;
+  // A larger text size widens the month.
   final width = switch (field.style) {
+    // A finger gets the month as wide as the field it opens from.
+    a.ButtonStyleId.minimalism =>
+      'clamp(13.6875rem, var(--date-width), 18.875rem), '
+          'min(var(--date-width), var(--touch, 0px) * 8.75, $_dateWindow)',
     a.ButtonStyleId.ascii => 'min(18rem, 88vw)',
-    a.ButtonStyleId.win95 => dark ? '280px' : '289px',
-    a.ButtonStyleId.neon => 'min(320px, var(--date-width))',
-    a.ButtonStyleId.neucomic => 'clamp(211px, var(--date-width), 306px)',
-    a.ButtonStyleId.neubrutalism => 'clamp(203px, var(--date-width), 312px)',
-    _ => 'clamp(219px, var(--date-width), 302px)',
+    a.ButtonStyleId.win95 => '15rem',
+    a.ButtonStyleId.neon => 'clamp(13.6875rem, var(--date-width), 19.5rem)',
+    a.ButtonStyleId.arcane => 'clamp(16.75rem, var(--date-width), 20rem)',
+    a.ButtonStyleId.studio => '16rem',
+    a.ButtonStyleId.neucomic =>
+      'clamp(13.1875rem, var(--date-width), 19.125rem)',
+    a.ButtonStyleId.neubrutalism =>
+      'clamp(12.6875rem, var(--date-width), 19.5rem)',
+    _ => 'clamp(13.6875rem, var(--date-width), 18.875rem)',
   };
+  // Eight touch targets hold the seven days and the padding around them.
+  final String fingers = field.brutal
+      ? 'min(var(--touch,0px) * 9.5,max(var(--touch,0px) * 8,var(--date-width)))'
+      : 'var(--touch, 0px) * ${field.ascii ? 8.75 : 8}';
+  final String padding = field.ascii
+      ? '4px'
+      : field.classic
+      ? '3px'
+      : field.book || field.shadcn
+      ? '12px'
+      : field.studio
+      ? 'max(8px - var(--touch, 0px), 4px)'
+      : 'max(12px - var(--touch, 0px), 4px)';
+  // What seven touch targets leave over at the two sides of a window.
+  final String margin = field.ascii
+      ? 'clamp(0px,($_dateWindow - ${CalendarPopup.phoneWidth + 2 * _cellWidth}px)/2,6px)'
+      : field.book
+      ? 'clamp(1px,($_dateWindow - 310px)/2,$padding)'
+      : 'min($padding,max(${field.classic ? 2 : 1}px,50vw - ${field.shadcn ? 166 : 159}px))';
   return {
-    if (print)
+    if (field.comic)
+      ..._comicMenuSkin(theme, bar: false, contextual: false).panel
+    else if (field.brutal)
       ..._printMenuSkin(theme, bar: false, contextual: false).panel
+    else if (field.arcane)
+      ..._arcaneMenuSkin(theme).panel
+    else if (field.studio)
+      ..._studioMenuSkin(theme).panel
     else if (field.classic || field.ascii) ...{
       ..._classicMenuSkin(theme, bar: false, contextual: false).panel,
-      'background': _color(field.ascii ? palette.background : palette.card),
-    } else ...{
-      'border': 'none',
+      if (field.classic)
+        'background': _color(palette.card)
+      else
+        // The days of a small phone reach the rule in the middle of its cell.
+        'border-inline-width':
+            'clamp(${_px(_cellWidth / 2)},($_dateWindow - ${CalendarPopup.phoneWidth}px)/2,${_px(_cellWidth)})',
+    } else if (field.neon)
+      ..._neonMenuSkin(theme, bar: false).panel
+    else ...{
+      if (field.book)
+        ..._runningEdge(palette)
+      else
+        'border':
+            '1px solid ${_color(field.minimal ? palette.foreground : palette.border)}',
       'color': _color(palette.foreground),
-      'background': field.neon ? _color(palette.background) : 'transparent',
-      if (!field.neon)
-        'box-shadow': _modernMenuSkin(
+      'background': _color(palette.card),
+      if (field.book)
+        'box-shadow': _bookMenuSkin(
           theme,
           bar: false,
           contextual: false,
-        ).panel['box-shadow']!,
+        ).panel['box-shadow']!
+      else if (field.shadcn)
+        'box-shadow': _shadcnMenuSkin(theme).panel['box-shadow']!,
       'border-radius': field.shadcn ? '8px' : '0',
     },
-    'width': width,
-    'padding': field.ascii
-        ? '1rem'
-        : field.classic
-        ? '3px'
-        : '0',
+    'width': 'max($width, min($fingers, $_dateWindow))',
+    'max-width': 'calc($_dateWindow)',
+    // On a phone the days take the width of the padding. The side of the bar
+    // keeps 4px, which leaves it clear of Saturday.
+    'padding': padding,
+    if (field.classic)
+      'padding-inline': margin
+    else ...{
+      '--popup-side': margin,
+      '--popup-bar': 'max(var(--popup-side),4px)',
+      'padding-inline':
+          'max(0px,2*var(--popup-side) - var(--popup-bar)) var(--popup-bar)',
+    },
   };
 }
 
+/// Widest popup in a window. A small phone keeps 1px beside a month.
+const String _dateWindow =
+    '100vw - clamp(2px,100vw - ${CalendarPopup.phoneWidth + 14}px,16px)';
+
 const _datePopupCss = '''
 /* A date field and its clear target share one face. Preserve the field
-   under a held pointer, including the native Neon button bevel. */
-.arcane-ui [data-date-trigger],.arcane-ui [data-date-trigger] + button{
+   under a held pointer. */
+.arcane-ui [data-date-trigger] + button{
   --control-hover:none;--control-pressed:none;--control-lift:none;--control-push:none;
   --control-pressed-filter:none;--control-pressed-opacity:1
 }
-.arcane-ui :is([data-date-trigger=shadcn],[data-date-trigger=minimalism]):enabled:hover{
-  background:var(--date-hover)!important;color:var(--date-hover-ink)!important
-}
-.arcane-ui [data-date-trigger=ascii]:enabled:hover{color:var(--field-mark)!important}
-.arcane-ui [data-date-trigger=win95]:focus{outline:1px dotted currentColor;outline-offset:-3px}
-.arcane-ui [data-date-trigger=neucomic]:focus{outline:2px solid currentColor;outline-offset:3px}
-.arcane-ui [data-date-trigger=neubrutalism]:focus{
-  outline:3px solid currentColor;outline-offset:2px;
-  box-shadow:var(--field-raised) var(--field-raised) var(--field-shadow)!important
-}
-@media(prefers-reduced-motion:no-preference){
-  .arcane-ui [data-date-trigger=neubrutalism]:focus{transform:translate(-1px,-1px)}
-}
+.arcane-ui [data-date-trigger=shadcn] + button:enabled{border-radius:6px}
+.arcane-ui [data-date-trigger=shadcn]:has(+ button:hover)>span:last-child{color:var(--ink)!important}
 .arcane-ui [data-date-popup] {
   position:fixed;inset:auto;margin:0;overflow:auto;overscroll-behavior:contain;
-  max-width:calc(100vw - 16px);box-sizing:border-box;scrollbar-width:thin
+  box-sizing:border-box
+}
+/* A finger needs the whole width for seven days. These colors bring back the
+   bar of a touch screen, which lies over the page. */
+@media (pointer:coarse){
+  .arcane-ui :is([data-date-popup],[data-panel-month]){scrollbar-color:var(--bar-flat)}
 }
 ''';

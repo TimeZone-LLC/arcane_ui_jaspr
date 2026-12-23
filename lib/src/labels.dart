@@ -9,8 +9,8 @@ Map<String, String> _labelCss(LabelFace f) => {
   'max-width': '100%',
   'min-width': _px(f.minWidth),
   'min-height': _px(f.minHeight),
-  'font-family': '"${f.font}", ${f.monospace ? "monospace" : "sans-serif"}',
-  'font-size': '${f.size / 16}rem',
+  'font-family': _family(f.font),
+  'font-size': _rem(f.size),
   'font-weight': '${f.weight}',
   'line-height': '${f.lineHeight}',
   'letter-spacing': _px(f.tracking),
@@ -23,11 +23,20 @@ Map<String, String> _labelCss(LabelFace f) => {
       : '${_px(f.stroke)} solid ${_color(f.border)}',
   'border-radius': _px(f.radius),
   if (f.uppercase) 'text-transform': 'uppercase',
-  if (f.shadow > 0)
-    'box-shadow': '${_px(f.shadow)} ${_px(f.shadow)} ${_color(f.border)}',
-  if (f.bevel)
-    'box-shadow':
-        'inset -1px -1px ${_color(f.shade)}, inset 1px 1px ${_color(f.highlight)}',
+  // A keycap has a deep lower edge. A hairline stays inside its frame.
+  if (f.base > 1)
+    'border-bottom-width': _px(f.stroke + f.base)
+  else if (f.base > 0)
+    'box-shadow': 'inset 0 -${_px(f.base)} ${_color(f.border)}',
+  if (f.stamp) ..._comicStamp(f.fill, f.border, f.stroke),
+  if (f.shadow > 0) 'box-shadow': _slab(f.shadowInk, f.shadow),
+  if (f.bevel case final Bevel bevel?)
+    'box-shadow': switch (bevel) {
+      Bevel.raised => _raised,
+      Bevel.well => _well,
+      Bevel.band => _band,
+      Bevel.pane => _pane,
+    },
 };
 
 h.Component _labelMark(LabelFace face, String mark) => _el(
@@ -40,6 +49,7 @@ h.Component _labelMark(LabelFace face, String mark) => _el(
 h.Component _themedBadge(
   a.ArcaneStatusBadge badge,
   LabelFace face,
+  a.ArcaneTheme theme,
   h.Component Function(a.Widget) render,
 ) {
   return _el(
@@ -47,14 +57,29 @@ h.Component _themedBadge(
     attrs: {'data-badge': badge.variant.name},
     css: {
       ..._labelCss(face),
-      if (!face.fitBadge) ...{'width': 'auto', 'justify-content': 'flex-start'},
+      if (_isStudio(theme)) 'font-variant-numeric': 'tabular-nums',
     },
     children: [
-      if (badge.icon != null)
+      if (badge.icon case final a.ArcaneGlyph glyph?)
+        // A ShadCN badge sets the size of its icon, whatever the caller picked.
+        _glyph(
+          theme.controls.buttonStyle == a.ButtonStyleId.shadcn
+              ? glyph.sized(a.IconSize.md)
+              : glyph,
+          theme,
+          fit: face.glyph,
+        )
+      else if (badge.icon != null)
         render(badge.icon!)
       else if (badge.hasDot)
         if (face.symbol != null)
           _labelMark(face, face.symbol!)
+        else if (face.shape == LabelMark.pixels)
+          _pixelMark(
+            PixelArt.dot,
+            cell: face.diameter / PixelArt.dot.columns,
+            ink: face.mark,
+          )
         else
           _el(
             'span',
@@ -64,7 +89,10 @@ h.Component _themedBadge(
               'height': _px(face.diameter),
               'box-sizing': 'border-box',
               'flex': 'none',
-              'border-radius': '50%',
+              if (face.shape == LabelMark.diamond)
+                'rotate': '45deg'
+              else if (face.shape != LabelMark.square)
+                'border-radius': '50%',
               'background': _color(face.mark),
               if (face.dotStroke > 0)
                 'border': '${_px(face.dotStroke)} solid ${_color(face.border)}',
@@ -99,7 +127,7 @@ h.Component _themedShortcut(a.ArcaneKbd shortcut, LabelFace face) {
             attrs: {'aria-hidden': 'true'},
             css: {
               'color': _color(face.palette.mutedForeground),
-              'font-size': '.75rem',
+              'font-size': _rem(face.separatorSize),
               'line-height': '${face.separatorHeight}',
               'font-weight': '400',
             },

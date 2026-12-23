@@ -84,9 +84,15 @@ class _ToastState extends h.State<_Toast> {
                 : 'auto',
             'opacity': model.isExiting ? '0' : '1',
             if (!component.reducedMotion) 'transition': 'opacity 200ms ease',
-            'width': 'min(380px, 100%)',
-            if (!model.stacked) 'max-height': 'calc(100dvh - $above - $below)',
-            if (!model.stacked) 'overflow': 'auto',
+            if (model.stacked)
+              'width': '100%'
+            else ...{
+              ..._toastRoom,
+              'width': 'min(404px, 100% + 24px)',
+              'flex': 'none',
+              'max-height': 'calc(100dvh - $above - $below + 16px)',
+              'overflow': 'auto',
+            },
             'overflow-wrap': 'anywhere',
           },
           events: {
@@ -129,6 +135,13 @@ class _ToastState extends h.State<_Toast> {
   }
 }
 
+/// A toast that scrolls would cut its own shadow at the edge. The padding
+/// makes room for it and the margin keeps the toast where it was.
+const Map<String, String> _toastRoom = {
+  'padding': '0 12px 16px',
+  'margin': '0 -12px -16px',
+};
+
 String _toastAlignment(a.ToastPosition position) => switch (position) {
   a.ToastPosition.topLeft || a.ToastPosition.bottomLeft => 'flex-start',
   a.ToastPosition.topRight || a.ToastPosition.bottomRight => 'flex-end',
@@ -146,6 +159,8 @@ h.Component _toastStack(a.ToastStack stack, _Host host, _ViewInsets area) {
   final below =
       'calc(${_px(area.bottom)} + max($edge, env(safe-area-inset-bottom)))';
   final room = '100dvh - $above - $below';
+  // The region scrolls, so the shadows of its cards need room inside it.
+  const inner = '24px';
   h.Component region(bool upper, List<a.ArcaneToast> entries) => _el(
     'div',
     key: h.ValueKey(upper),
@@ -156,10 +171,15 @@ h.Component _toastStack(a.ToastStack stack, _Host host, _ViewInsets area) {
       'flex-direction': 'column',
       'gap': gap,
       'z-index': '990',
-      'left': 'max($offset, env(safe-area-inset-left))',
-      'right': 'max($offset, env(safe-area-inset-right))',
-      if (upper) 'top': above else 'bottom': below,
-      'max-height': split ? 'calc(($room - $gap) / 2)' : 'calc($room)',
+      'left': '0',
+      'right': '0',
+      if (upper) 'top': '0' else 'bottom': '0',
+      'box-sizing': 'border-box',
+      'padding':
+          '${upper ? above : inner} max($offset, env(safe-area-inset-right)) '
+          '${upper ? inner : below} max($offset, env(safe-area-inset-left))',
+      'max-height':
+          'calc(${split ? '($room - $gap) / 2' : room} + $inner + ${upper ? above : below})',
       'pointer-events': 'none',
       'overflow-y': 'auto',
     },

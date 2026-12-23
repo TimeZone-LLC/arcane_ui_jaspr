@@ -7,12 +7,21 @@ h.Component _themedAlert(
 ) {
   final alert = body.alert;
   final symbol = f.symbol;
+  final String side = _markSize(f.markSize, f.theme);
   return _el(
     'div',
-    attrs: {'data-alert': alert.variant.name},
+    attrs: {
+      'data-alert': alert.variant.name,
+      if (f.margin > 0 && alert.mark != null) 'data-alert-margin': '',
+    },
     css: {
       'position': 'relative',
-      'display': 'grid',
+      if (f.raisedLine) ...{
+        'display': 'flex',
+        'align-items': 'center',
+        if (f.shadcn) 'box-shadow': _shadcnShadow(f.dark),
+      } else
+        'display': 'grid',
       'gap': '10px',
       'box-sizing': 'border-box',
       'width': '100%',
@@ -20,22 +29,29 @@ h.Component _themedAlert(
       'padding': '${_px(f.y)} ${_px(f.x)}',
       'color': _color(f.bodyInk),
       'background': _color(f.fill),
-      if (f.ascii) '--alert-tone': _color(f.tone),
-      'font-family': '"${f.font}", ${f.ascii ? "monospace" : "sans-serif"}',
-      'font-size': '${f.bodySize / 16}rem',
-      'font-weight': f.brutal ? '500' : '400',
+      if (f.ascii) '--alert-tone': _color(f.border),
+      if (f.margin > 0 && alert.mark != null) ...{
+        'padding-inline-start': _px(f.margin + f.gap),
+        '--alert-margin': _px(f.margin),
+        '--alert-fill': _color(f.marginFill),
+        '--alert-rule': '${_px(f.stroke)} solid ${_color(f.marginRule)}',
+      },
+      'font-family': _family(f.font),
+      'font-size': _rem(f.bodySize),
+      'font-weight': '${f.bodyWeight}',
       'line-height': '${f.bodyHeight}',
       'letter-spacing': 'normal',
-      if (f.stroke > 0) 'border': '${_px(f.stroke)} solid ${_color(f.border)}',
+      if (f.comic)
+        ..._comicFrame(f.border, f.stroke)
+      else if (f.stroke > 0)
+        (f.ruled ? 'border-block' : 'border'):
+            '${_px(f.stroke)} solid ${_color(f.border)}',
       'border-radius': _px(f.radius),
-      if (f.shadow > 0)
-        'box-shadow': '${_px(f.shadow)} ${_px(f.shadow)} ${_color(f.border)}',
-      if (f.classic)
-        'box-shadow':
-            'inset -1px -1px black, inset 1px 1px ${_color(f.high)}, inset -2px -2px ${_color(f.low)}, inset 2px 2px ${_color(f.middle)}',
+      if (f.shadow > 0) 'box-shadow': _slab(f.outlineInk, f.shadow),
+      if (f.raised) 'box-shadow': _raised,
     },
     children: [
-      if (f.ascii) _frameEdges(),
+      if (f.ascii) _cellOverlay(),
       _el(
         'div',
         attrs: {
@@ -46,7 +62,9 @@ h.Component _themedAlert(
           'display': 'flex',
           'gap': _px(f.gap),
           'align-items': 'flex-start',
+          if (alert.child == null) 'flex-wrap': 'wrap',
           'min-width': '0',
+          if (f.raisedLine) 'flex': '1',
         },
         children: [
           if (alert.mark != null)
@@ -59,27 +77,30 @@ h.Component _themedAlert(
                 'place-items': 'center',
                 'flex': 'none',
                 'box-sizing': 'border-box',
-                'margin-top': _px(f.markTop),
+                'margin-top': _markSize(f.markTop, f.theme),
                 'color': _color(f.markInk),
-                'font-size': f.ascii
-                    ? '32px'
-                    : f.bold
+                if (f.margin > 0) ...{
+                  'position': 'absolute',
+                  'inset-inline-start': _px((f.margin - f.markSize) / 2),
+                },
+                'font-size': f.brutal
                     ? '14px'
+                    : f.comic
+                    ? '18px'
                     : '16px',
+                if (f.comic) 'font-family': _family(f.titleFont),
                 'font-weight': f.bold
                     ? '900'
                     : f.ascii
                     ? '700'
                     : '400',
                 'line-height': '${f.markLineHeight}',
-                if (!f.neon) ...{
-                  'width': _px(f.markSize),
-                  'height': _px(f.markSize),
-                },
-                if (f.bold) ...{
-                  'background': _color(f.tone),
-                  'border': '${_px(f.stroke / 2)} solid ${_color(f.border)}',
-                  if (f.comic) 'border-radius': '50%',
+                if (!f.ascii) ...{'width': side, 'height': side},
+                if (f.comic)
+                  'background': _comicBurst(f.markFill, f.border)
+                else if (f.brutal) ...{
+                  'background': _color(f.markFill),
+                  'border': '3px solid ${_color(f.keyInk(f.markFill))}',
                 },
               },
               children: [
@@ -88,7 +109,13 @@ h.Component _themedAlert(
             ),
           _el(
             'div',
-            css: {'min-width': '0', 'flex': '1', 'overflow-wrap': 'anywhere'},
+            css: {
+              'min-width': '0',
+              if (alert.child == null) ..._besideMark('6em') else 'flex': '1',
+              'overflow-wrap': 'anywhere',
+              // One line sits beside the middle of the burst.
+              if (f.comic) 'align-self': 'center',
+            },
             children: [
               if (alert.title != null)
                 _el(
@@ -96,14 +123,12 @@ h.Component _themedAlert(
                   css: {
                     'display': 'block',
                     'margin-bottom': _px(f.titleGap),
-                    'font-size': '${f.titleSize / 16}rem',
+                    'font-size': _rem(f.titleSize),
                     'font-weight': '${f.titleWeight}',
                     'line-height': '${f.titleHeight}',
                     'color': _color(f.titleInk),
                     'letter-spacing': _px(f.tracking),
-                    if (f.brutal)
-                      'font-family':
-                          '"Space Grotesk", Arial, Helvetica, sans-serif',
+                    'font-family': _family(f.titleFont),
                   },
                   children: [h.Component.text(alert.title!)],
                 ),
@@ -114,8 +139,19 @@ h.Component _themedAlert(
           ),
         ],
       ),
-      if (body.actions.isNotEmpty)
-        render(a.Wrap(spacing: 8, runSpacing: 8, children: body.actions)),
+      if (f.raisedLine)
+        for (final a.Widget action in body.inlineActions) render(action)
+      else if (body.actions.isNotEmpty)
+        _el(
+          'div',
+          css: {
+            if (f.actionInset > 0)
+              'padding-inline-start': 'calc($side + ${_px(f.gap)})',
+          },
+          children: [
+            render(a.Wrap(spacing: 8, runSpacing: 8, children: body.actions)),
+          ],
+        ),
     ],
   );
 }

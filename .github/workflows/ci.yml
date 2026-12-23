@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      packages:
+        description: Branch of the other packages
+        default: main
 
 permissions:
   contents: read
@@ -12,13 +16,30 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v6
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: '3.13.7'
+      # pub.dev still has the versions before the ten themes.
+      - name: Use the other packages from git
+        env:
+          BRANCH: ${{ inputs.packages || 'main' }}
+        run: |
+          cat > pubspec_overrides.yaml <<END
+          dependency_overrides:
+            arcane_ui: {git: {url: 'https://github.com/TimeZone-LLC/arcane_ui.git', ref: '$BRANCH'}}
+            arcane_ui_theme: {git: {url: 'https://github.com/TimeZone-LLC/arcane_ui_theme.git', ref: '$BRANCH'}}
+          END
       - run: dart pub get
       - run: dart analyze
+        if: matrix.part == 0
       - run: dart test
-      - run: dart test -p chrome test/scene_browser_test.dart
+        if: matrix.part == 0
+      # Scene timers stall when three suites share the page.
+      - run: dart test -j 1 -p chrome $(ls test/*_browser_test.dart | awk 'NR % 4 == ${{ matrix.part }}')

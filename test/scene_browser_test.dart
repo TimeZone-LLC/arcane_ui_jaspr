@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 import 'dart:js_interop';
+import 'dart:math' as math;
 
 import 'package:arcane_ui/arcane_ui.dart' as a;
 import 'package:arcane_ui_jaspr/arcane_ui_jaspr.dart';
@@ -21,6 +22,43 @@ class _Frames extends a.AsciiFieldController {
 }
 
 void main() {
+  testClient('a scene out of sight waits in a drawing as tall as its box', (
+    tester,
+  ) async {
+    for (final double height in [180, 240, 1000]) {
+      tester.pumpComponent(
+        ArcaneApp(
+          child: a.Theme(
+            data: a.ArcaneTheme.ascii,
+            child: a.Column(
+              children: [
+                const a.SizedBox(height: 4000),
+                a.AsciiField(key: a.ValueKey(height), height: height),
+              ],
+            ),
+          ),
+        ),
+      );
+      await pumpEventQueue();
+      final web.HTMLElement scene =
+          web.document.querySelector('pre[data-scene]')! as web.HTMLElement;
+      final web.Element drawing = scene.firstElementChild!;
+      final double line = double.parse(
+        web.window.getComputedStyle(drawing).lineHeight.replaceAll('px', ''),
+      );
+      // A plane ends with its last mark.
+      final int rows = [
+        for (int i = 0; i < scene.children.length; i++)
+          scene.children.item(i)!.textContent!.split('\n').length,
+      ].reduce(math.max);
+      expect(
+        scene.offsetHeight - rows * line,
+        inInclusiveRange(-1, line),
+        reason: '$height',
+      );
+    }
+  });
+
   for (final (speed, intensity) in [(.1, .1), (2.0, 1.0)]) {
     testClient('ambient cadence at speed $speed and intensity $intensity', (
       tester,

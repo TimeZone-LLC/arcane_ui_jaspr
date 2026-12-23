@@ -1,35 +1,74 @@
 part of 'package:arcane_ui_jaspr/arcane_ui_jaspr.dart';
 
 Map<String, String> _cardStyle(CardFace face, a.Card card, bool interactive) {
-  final high = face.dark ? '#8e8e8e' : '#fff';
-  final mid = face.dark ? '#646464' : '#dfdfdf';
-  final low = face.dark ? '#1c1c1c' : '#808080';
-  final shadow = face.classic
-      ? 'inset -1px -1px #000,inset 1px 1px $high,inset -2px -2px $low,inset 2px 2px $mid'
-      : face.shadows.isEmpty
-      ? 'none'
-      : face.shadows
-            .map(
-              (s) =>
-                  '${_px(s.offsetX)} ${_px(s.offsetY)} ${_px(s.blurRadius)} ${_color(s.color.value)}',
-            )
-            .join(',');
+  final shadow = face.raised
+      ? _raised
+      : face.etched
+      ? _etched
+      : _shadows(face.shadows);
+  final String ink = _color(face.head);
   return {
     'box-sizing': 'border-box',
     'padding': face.ascii && card.padding == null
         ? 'var(--ascii-card-padding, ${_px(face.padding)})'
-        : _insets(card.padding ?? a.EdgeInsets.all(face.padding)),
-    'background': _color(face.background),
-    'border': '${_px(face.border)} solid ${_color(face.edge)}',
+        : _insets(
+            face.framed
+                ? _clearFrame(card.padding!)
+                : card.padding ?? a.EdgeInsets.all(face.padding),
+          ),
+    // The paint of a framed card stops at its rules.
+    'background': face.framed && card.backgroundColor != null
+        ? 'linear-gradient(${_color(face.background)} 0 0) '
+              '5px 8px/calc(100% - 10px) calc(100% - 17px) no-repeat'
+        : _color(face.background),
+    if (face.ruled) ...{
+      'border': 'none',
+      'border-top': '${_px(face.border)} solid $ink',
+      'border-bottom': '1px solid ${_color(face.foot)}',
+      if (interactive) ...{
+        '--control-hover': 'inset 0 2px $ink,inset 0 -2px $ink',
+        '--control-pressed': 'inset 0 0 0 2px $ink',
+      },
+    } else if (face.comic && face.border > 0 && face.radius == 0)
+      ..._comicFrame(face.edge, face.border)
+    else
+      'border': face.shadcn && interactive
+          ? '${_px(face.border)} solid var(--card-line,${_color(face.edge)})'
+          : '${_px(face.border)} solid ${_color(face.edge)}',
     'border-radius': _px(face.radius),
     (interactive ? '--card-shadow' : 'box-shadow'): shadow,
+    if (face.arcane && interactive) ..._cardLip(face),
+    // A panel jumps off the page under the pointer and lands when pressed.
+    if (face.comic && face.border > 0 && interactive) ...{
+      '--control-hover': '4px 4px var(--comic-line)',
+      '--control-pressed': 'none',
+      '--control-lift': '-1px -1px',
+      '--card-push': '2px 2px',
+    },
+    if (interactive && (face.classic || face.studio))
+      '--card-hover-fill': _color(face.hoverBackground),
     if (card.child is a.Text) 'display': 'grid',
-    if (face.ascii) ...{
+    if (face.framed) ...{
       'position': 'relative',
       '--card-edge': _color(face.edge),
     },
   };
 }
+
+String _shadows(List<a.BoxShadow> shadows) => shadows.isEmpty
+    ? 'none'
+    : [
+        for (final a.BoxShadow s in shadows)
+          '${_px(s.offsetX)} ${_px(s.offsetY)} ${_px(s.blurRadius)} ${_px(s.spreadRadius)} ${_color(s.color.value)}',
+      ].join(',');
+
+/// Padding counts from the rules of a drawn frame, and never closes the gap.
+a.EdgeInsets _clearFrame(a.EdgeInsets padding) => a.EdgeInsets.fromLTRB(
+  _cellWidth / 2 + math.max(5, padding.left),
+  _cellHeight / 2 + math.max(6, padding.top),
+  _cellWidth / 2 + math.max(5, padding.right),
+  _cellHeight / 2 + math.max(6, padding.bottom),
+);
 
 final _cardCss =
     '''
@@ -37,46 +76,17 @@ final _cardCss =
   .arcane-ui [data-card-style=ascii]{--ascii-card-padding:1.15rem}
 }
 .arcane-ui [data-card-style=ascii]>[data-ascii-frame]{
-  --tl:"╭─ ✦ ";--tr:"╮";--bl:"╰";--br:"─╯";
-  --across:"${'─' * 200}";--down:"${'│' * 100}";color:var(--card-edge)
+  --frame:${_cellMask(_cellFrame(mark: _Mark.star, shaded: true))};color:var(--card-edge)
 }
+.arcane-ui [data-card-style=ascii][data-flat]>[data-ascii-frame]{--frame:var(--cells-square)}
+.arcane-ui [data-card-style=shadcn][data-arcane-control=card]{
+  --control-hover:var(--card-shadow);--control-pressed:var(--card-shadow);--control-pressed-opacity:1
+}
+.arcane-ui [data-card-style=shadcn][data-arcane-control=card]::after{box-shadow:none!important}
+@media (hover:hover){
+  .arcane-ui [data-card-style=shadcn][data-arcane-control=card]:hover{--card-line:var(--ring)}
+  .arcane-ui [data-card-style=shadcn][data-arcane-control=card]:hover::after{background:color-mix(in srgb,var(--ink) 3%,transparent)}
+}
+.arcane-ui [data-card-style=shadcn][data-arcane-control=card]:is(:active,[data-arcane-held]){--card-line:var(--ring)}
+.arcane-ui [data-card-style=shadcn][data-arcane-control=card]:is(:active,[data-arcane-held])::after{background:color-mix(in srgb,var(--ink) 7%,transparent)}
 ''';
-
-h.Component _emptyIllustration(EmptyIllustration art, a.ArcaneTheme theme) =>
-    _el(
-      'pre',
-      attrs: {'aria-hidden': 'true'},
-      css: {
-        'margin': '0',
-        'align-self': 'stretch',
-        'max-width': '100%',
-        'overflow': 'hidden',
-        'font': '16px/1 ArcaneMono, monospace',
-        'white-space': 'pre',
-        'text-align': 'center',
-        'color': _color(theme.colors.accent),
-      },
-      children: [h.Component.text(art.text)],
-    );
-
-// Keep the Win95 toolbar artwork on its own 16-unit grid. Scaling the
-// individual rectangles to 24px moves every other edge by half a pixel.
-final _searchImage = Uri.encodeComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">'
-  '<path fill="#111" d="M3 0h5v1h2v2h1v5h-1l6 6-2 2-6-6v1H3v-1H1V8H0V3h1V1h2Z"/>'
-  '<path fill="#7bdfff" d="M3 1h5v1h1v1h1v5H9v1H8v1H3V9H2V8H1V3h1V2h1Z"/>'
-  '<path fill="#fff" d="M3 3h3v1H4v2H3Z"/></svg>',
-);
-
-h.Component _searchGlyph(ClassicSearchGlyph glyph) => _el(
-  'span',
-  attrs: {'aria-hidden': 'true'},
-  css: {
-    'display': 'block',
-    'width': _px(glyph.width!),
-    'height': _px(glyph.height!),
-    'background':
-        'url("data:image/svg+xml,$_searchImage") center / contain no-repeat',
-    'image-rendering': 'pixelated',
-  },
-);

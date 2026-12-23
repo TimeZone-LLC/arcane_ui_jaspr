@@ -59,7 +59,10 @@ class _SlotCounterState extends h.State<_SlotCounter> {
       attrs: {'role': 'img', 'aria-label': counter.description(motion.settled)},
       children: [
         component.host.render(
-          counter.display(playing ? motion.value : motion.settled),
+          counter.display(
+            playing ? motion.value : motion.settled,
+            component.theme,
+          ),
         ),
       ],
     );

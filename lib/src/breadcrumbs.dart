@@ -7,6 +7,9 @@ h.Component _breadcrumbs(
 ) {
   final face = a.BreadcrumbFace(theme, trail);
   final source = trail.source;
+  final bool comic = face.style == a.ButtonStyleId.neucomic;
+  final bool arcane = face.style == a.ButtonStyleId.arcane;
+  final bool neon = face.style == a.ButtonStyleId.neon;
   final gap = face.themed && face.compact
       ? 'var(--crumb-gap, 0.375rem)'
       : _px(face.gap);
@@ -32,10 +35,15 @@ h.Component _breadcrumbs(
         if (index > 0)
           _el(
             'span',
-            attrs: {'aria-hidden': 'true', 'inert': ''},
+            attrs: {
+              'aria-hidden': 'true',
+              'inert': '',
+              if (face.turns && source.customSeparator == null)
+                'data-directional': '',
+            },
             css: {
               // Print themes composite the whole separator over the page.
-              if (face.themed && face.printStyle) ...{
+              if (face.themed && face.printStyle && !face.underlined) ...{
                 'color': _color(face.current),
                 'opacity': '.6',
               } else
@@ -75,7 +83,14 @@ h.Component _breadcrumbs(
             if (face.themed) ...{
               'font-weight': '${face.weight(entry.current)}',
               'font-size': 'inherit',
-              'text-decoration': 'none',
+              'text-decoration': interactive && face.underlined
+                  ? 'var(--crumb-line)'
+                  : 'none',
+              'text-underline-offset': switch (face.style) {
+                a.ButtonStyleId.minimalism || a.ButtonStyleId.neon => '.3em',
+                a.ButtonStyleId.knowledgeBase => '.22em',
+                _ => '.25em',
+              },
             },
             if (interactive) ...{
               'min-height': face.themed ? '0' : 'var(--target)',
@@ -84,13 +99,28 @@ h.Component _breadcrumbs(
                 'text-decoration': 'underline',
               } else ...{
                 'position': 'relative',
-                '--crumb-hover': _color(
-                  face.compact ? face.current : face.link,
-                ),
-                '--crumb-fill': face.printStyle
+                '--crumb-hover': comic
+                    ? 'var(--comic-caption-ink)'
+                    : _color(face.hover),
+                if (face.underlined)
+                  '--crumb-line': '2px underline'
+                else if (face.hoverUnderline || face.ascii)
+                  '--crumb-line': 'underline',
+                '--crumb-fill': comic
+                    ? 'var(--comic-caption)'
+                    : face.printStyle
                     ? _color(face.palette!.primary)
                     : 'transparent',
+                '--crumb-held': comic
+                    ? 'var(--comic-caption-ink)'
+                    : _color(face.held),
+                if (comic)
+                  '--crumb-held-fill': 'var(--comic-held)'
+                else if (neon)
+                  '--crumb-held-fill': _neonWash(face.palette!),
+                if (face.style == a.ButtonStyleId.shadcn) '--crumb-fade': '.7',
               },
+              if (arcane || face.studio) 'border-radius': 'var(--part-radius)',
               'background': 'transparent',
               'border': 'none',
               'padding': '0',
@@ -113,26 +143,9 @@ h.Component _breadcrumbs(
     'nav',
     attrs: {'aria-label': source.label},
     children: [
-      if (face.themed)
-        _el(
-          'style',
-          children: [
-            const h.Component.text('''
-@media(min-width:640px){
-  .arcane-ui [data-trail]{--crumb-gap:0.625rem}
-}
-.arcane-ui [data-trail] :is(a,button):is(:hover,:focus-visible,:active){
-  color:var(--crumb-hover)!important;background:var(--crumb-fill)!important
-}
-.arcane-ui [data-trail] :is(a,button)::after{
-  content:"";position:absolute;inset-inline:0;top:50%;transform:translateY(-50%);height:max(100%,var(--target))
-}
-'''),
-          ],
-        ),
       _el(
         'ol',
-        attrs: {if (face.themed) 'data-trail': ''},
+        attrs: {if (face.themed) 'data-trail': _familyName(theme)},
         css: {
           'display': 'flex',
           'flex-wrap': 'wrap',
@@ -143,12 +156,30 @@ h.Component _breadcrumbs(
             'font-family': _family(face.font),
             'line-height': '${face.height}',
           },
+          'min-height': 'var(--touch,0px)',
           'padding': '0',
           'margin': '0',
-          'font-size': '${trail.fontSize / 16}rem',
+          'font-size': _rem(face.fontSize),
         },
         children: [for (var i = 0; i < source.items.length; i++) item(i)],
       ),
     ],
   );
 }
+
+const String _trailCss = '''
+@media(min-width:640px){
+  .arcane-ui [data-trail]{--crumb-gap:0.625rem}
+}
+.arcane-ui [data-trail] :is(a,button):is(:hover,:active,:focus-visible:where(:not([data-trail=ascii] *))){
+  color:var(--crumb-hover)!important;background:var(--crumb-fill)!important;
+  text-decoration:var(--crumb-line,none)!important
+}
+.arcane-ui [data-trail] :is(a,button):active{
+  color:var(--crumb-held)!important;background:var(--crumb-held-fill,var(--crumb-fill))!important;
+  opacity:var(--crumb-fade,1)
+}
+.arcane-ui [data-trail] :is(a,button)::after{
+  content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:max(100% + 8px,var(--touch));height:max(100%,var(--target))
+}
+''';

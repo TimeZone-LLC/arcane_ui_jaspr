@@ -13,8 +13,11 @@ h.Component _resizable(
     css: {
       if (face != null && face.bold) ...{
         'box-sizing': 'border-box',
-        'border': '${_px(face.frame)} solid ${_color(face.edge)}',
         'background': _color(face.colors.card),
+        if (face.comic)
+          ..._comicFrame(face.edge, face.frame)
+        else
+          'border': '${_px(face.frame)} solid ${_color(face.edge)}',
         if (face.panelShadow case final shadow?)
           'box-shadow':
               '${_px(shadow.offsetX)} ${_px(shadow.offsetY)} ${_color(shadow.color.value)}',
@@ -79,9 +82,16 @@ class _SplitHandleState extends h.State<_SplitHandle> {
     final face = component.face;
     final width = face?.width(layout.config) ?? layout.extent;
     final alignment = ResizeFace.alignment(layout, i);
-    final overlap = (layout.extent - width) / 2;
+    final String reach = switch (face?.target) {
+      final double mouse => 'max(${_px(mouse)},var(--touch,0px))',
+      null => _px(layout.extent),
+    };
+    final bool gripped = layout.config.showGrip && face?.gripped != false;
     final columns = across ? 1 : 3;
     final thickness = _px(layout.config.handleSize);
+    String line(int? color) => 'var(--split-edge,${_color(color ?? 0)})';
+    final String outline = line(face?.outline);
+    final String rail = line(face?.edge);
     return _el(
       'div',
       attrs: {
@@ -93,14 +103,17 @@ class _SplitHandleState extends h.State<_SplitHandle> {
         'aria-valuemax': '$high',
         'aria-valuenow': '${layout.sizes[i]}',
         'aria-valuetext': '${layout.sizes[i].round()}%',
+        'data-splitter': ?face?.style.name,
       },
       css: {
         'position': 'relative',
         'z-index': '1',
-        'flex': '0 0 ${_px(layout.extent)}',
-        if (overlap > 0)
-          (across ? 'margin-inline' : 'margin-block'):
-              '${_px(-overlap * (1 + alignment))} ${_px(-overlap * (1 - alignment))}',
+        'flex': '0 0 $reach',
+        if (layout.extent > width)
+          (across ? 'margin-inline' : 'margin-block'): [
+            for (final double side in [1.0 + alignment, 1.0 - alignment])
+              'calc((${_px(width)} - $reach)*${side / 2})',
+          ].join(' '),
         'cursor': across ? 'col-resize' : 'row-resize',
         'touch-action': 'none',
         'display': 'grid',
@@ -171,16 +184,21 @@ class _SplitHandleState extends h.State<_SplitHandle> {
               'pointer-events': 'none',
               'box-sizing': 'border-box',
               'display': 'grid',
+              'place-content': 'center',
               'place-items': 'center',
               'width': across ? _px(width) : '100%',
               'height': across ? '100%' : _px(width),
-              'background': _color(face.track(layout.config.showGrip)),
-              if (face.leadingEdge > 0)
-                (across ? 'border-inline-start' : 'border-block-start'):
-                    '${_px(face.leadingEdge)} solid ${_color(face.outline)}',
+              'background': face.rail > 0
+                  ? '${face.ascii ? 'repeating-linear-gradient(${across ? 'to bottom' : 'to right'},$rail 0 7px,transparent 7px 10px)' : 'linear-gradient($rail 0 0)'} '
+                        'center/${across ? '${_px(face.rail)} 100%' : '100% ${_px(face.rail)}'} no-repeat'
+                  : 'var(--split-fill,${_color(face.track)})',
+              if (face.classic) 'box-shadow': _raised,
+              if (face.gutterEdge > 0)
+                (across ? 'border-inline' : 'border-block'):
+                    '${_px(face.gutterEdge)} solid $outline',
             },
             children: [
-              if (layout.config.showGrip && face.ascii)
+              if (gripped && face.ascii)
                 _el(
                   'span',
                   attrs: {'aria-hidden': 'true'},
@@ -195,11 +213,22 @@ class _SplitHandleState extends h.State<_SplitHandle> {
                     'padding-inline-end': '2px',
                     'background': _color(face.fill),
                     'color': _color(face.dot),
-                    'font': '16px/1.6 ArcaneMono,Hack,monospace',
+                    'font': '16px/1.6 $_artFont',
                   },
                   children: const [h.Component.text('⣿')],
                 )
-              else if (layout.config.showGrip)
+              else if (gripped && face.ticked)
+                _el(
+                  'span',
+                  attrs: {'aria-hidden': 'true'},
+                  css: {
+                    'width': _px(across ? face.breadth : 13),
+                    'height': _px(across ? 13 : face.breadth),
+                    'background':
+                        'repeating-linear-gradient(${across ? '180deg' : '90deg'},${_color(face.tick)} 0 1px,transparent 1px 6px)',
+                  },
+                )
+              else if (gripped)
                 _el(
                   'span',
                   css: {
@@ -210,12 +239,11 @@ class _SplitHandleState extends h.State<_SplitHandle> {
                     'gap': _px(face.spacing),
                     'width': _px(across ? face.breadth : face.length),
                     'height': _px(across ? face.length : face.breadth),
-                    'background': _color(face.fill),
-                    'border':
-                        '${_px(face.stroke)} solid ${_color(face.outline)}',
+                    if (!face.book) ...{
+                      'background': _color(face.fill),
+                      'border': '${_px(face.stroke)} solid $outline',
+                    },
                     'border-radius': _px(face.corner),
-                    if (face.brutal)
-                      'box-shadow': '2px 2px ${_color(face.edge)}',
                   },
                   children: [
                     for (var i = 0; i < 3; i++)
@@ -224,8 +252,8 @@ class _SplitHandleState extends h.State<_SplitHandle> {
                         css: {
                           'width': '2px',
                           'height': '2px',
-                          'background': _color(face.dot),
-                          if (face.simple || face.neon) 'border-radius': '50%',
+                          'background': 'var(--split-dot,${_color(face.dot)})',
+                          if (face.shadcn || face.neon) 'border-radius': '50%',
                         },
                       ),
                   ],

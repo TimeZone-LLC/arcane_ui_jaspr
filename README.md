@@ -16,7 +16,7 @@ Run the package checks from this directory.
 dart pub get
 dart analyze
 dart test
-dart test -p chrome test/scene_browser_test.dart
+dart test -j 1 -p chrome test/*_browser_test.dart
 ```
 
 [Arcane UI repositories](https://github.com/TimeZone-LLC/arcane_ui#development)

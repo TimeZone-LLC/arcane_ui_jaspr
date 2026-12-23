@@ -13,6 +13,9 @@ class _MenuSkin {
   final List<h.Component> Function(bool checked, bool radio) indicators;
   final String? hover, hoverInk;
 
+  /// Type of the heading of a group and of a shortcut.
+  final Map<String, String> heading, shortcut;
+
   const _MenuSkin({
     required this.panel,
     required this.separator,
@@ -20,242 +23,271 @@ class _MenuSkin {
     required this.indicators,
     this.hover,
     this.hoverInk,
+    this.heading = const {},
+    this.shortcut = const {},
   });
 
-  static _MenuSkin? forTheme(a.ArcaneTheme theme, a.ArcaneDropdownMenu menu) {
+  static _MenuSkin? forTheme(
+    a.ArcaneTheme theme,
+    a.ArcaneDropdownMenu menu, {
+    bool select = false,
+  }) {
     final bar = menu.inMenubar;
     final contextual = menu is a.ArcaneContextMenu;
-    if (theme.controls != null && theme.controls!.buttonStyle == null) {
-      return _plainMenuSkin(theme);
-    }
     if (theme.colors.roles == null) return null;
-    return switch (theme.controls?.buttonStyle) {
+    return switch (theme.controls.buttonStyle) {
+      a.ButtonStyleId.arcane => _arcaneMenuSkin(theme, select: select),
+      a.ButtonStyleId.win95 when select => _win95ListSkin(theme),
       a.ButtonStyleId.ascii || a.ButtonStyleId.win95 => _classicMenuSkin(
         theme,
         bar: bar,
         contextual: contextual,
       ),
-      a.ButtonStyleId.neucomic || a.ButtonStyleId.neubrutalism =>
-        _printMenuSkin(theme, bar: bar, contextual: contextual),
-      a.ButtonStyleId.minimalism ||
-      a.ButtonStyleId.shadcn ||
-      a.ButtonStyleId.neon => _modernMenuSkin(
+      a.ButtonStyleId.neucomic => _comicMenuSkin(
         theme,
         bar: bar,
         contextual: contextual,
       ),
-      null => null,
+      a.ButtonStyleId.neubrutalism => _printMenuSkin(
+        theme,
+        bar: bar,
+        contextual: contextual,
+      ),
+      a.ButtonStyleId.minimalism => _minimalismMenuSkin(theme, bar: bar),
+      a.ButtonStyleId.shadcn => _shadcnMenuSkin(
+        theme,
+        bar: bar,
+        select: select,
+      ),
+      a.ButtonStyleId.neon => _neonMenuSkin(theme, bar: bar),
+      a.ButtonStyleId.knowledgeBase => _bookMenuSkin(
+        theme,
+        bar: bar,
+        contextual: contextual,
+      ),
+      a.ButtonStyleId.studio => _studioMenuSkin(theme, select: select),
     };
   }
 }
 
-_MenuSkin _plainMenuSkin(a.ArcaneTheme theme) {
-  final controls = theme.controls!;
-  final colors = theme.colors;
-  final edge = _color(theme.borderColor);
-  final radius = _px(theme.radius);
+/// The paper of a family, for surfaces that hold more than a list.
+Map<String, String> _menuPaper(a.ArcaneTheme theme, a.ButtonStyleId style) {
+  final _MenuSkin skin = switch (style) {
+    a.ButtonStyleId.arcane => _arcaneMenuSkin(theme),
+    a.ButtonStyleId.ascii || a.ButtonStyleId.win95 => _classicMenuSkin(
+      theme,
+      bar: false,
+      contextual: false,
+    ),
+    a.ButtonStyleId.neucomic => _comicMenuSkin(
+      theme,
+      bar: false,
+      contextual: false,
+    ),
+    a.ButtonStyleId.neubrutalism => _printMenuSkin(
+      theme,
+      bar: false,
+      contextual: false,
+    ),
+    a.ButtonStyleId.minimalism => _minimalismMenuSkin(theme, bar: false),
+    a.ButtonStyleId.shadcn => _shadcnMenuSkin(theme),
+    a.ButtonStyleId.neon => _neonMenuSkin(theme, bar: false),
+    a.ButtonStyleId.knowledgeBase => _bookMenuSkin(
+      theme,
+      bar: false,
+      contextual: false,
+    ),
+    a.ButtonStyleId.studio => _studioMenuSkin(theme),
+  };
+  // Its owner decides how it scrolls.
+  return {
+    for (final MapEntry(:key, :value) in skin.panel.entries)
+      if (!key.startsWith('overflow')) key: value,
+  };
+}
+
+_MenuSkin _shadcnMenuSkin(
+  a.ArcaneTheme theme, {
+  bool bar = false,
+  bool select = false,
+}) {
+  final a.ThemePalette p = theme.colors.roles!;
+  final String edge = _color(p.border);
+  final String ink = _color(p.popoverForeground);
   return _MenuSkin(
     panel: {
       'width': 'max-content',
-      'min-width': 'min(208px, 100vw - 24px)',
-      'max-width': 'min(480px, 100vw - 24px)',
-      'padding': '5px',
-      'border': '1px solid $edge',
-      'border-radius': radius,
-      'background': _color(colors.surface),
-      'color': _color(colors.ink),
-    },
-    separator: {'height': '1px', 'margin': '4px 6px', 'background': edge},
-    row: (item, checked, destructive) => {
-      'min-height': _px(
-        controls.heightSm > theme.targetSize
-            ? controls.heightSm
-            : theme.targetSize,
-      ),
-      'padding': '4px ${_px(controls.paddingX)}',
-      'font-size': _px(controls.fontSize),
-      'font-weight': '400',
-      'line-height': '1.3',
-      'border': 'none',
-      'border-radius': radius,
-      'background': 'transparent',
-      'color': _color(
-        !item.enabled
-            ? colors.muted
-            : destructive
-            ? colors.textInk(colors.fill(a.ButtonVariant.destructive))
-            : colors.ink,
-      ),
-    },
-    indicators: (checked, radio) => [
-      _el(
-        'span',
-        attrs: {'aria-hidden': 'true'},
-        css: {'width': '16px'},
-        children: [h.Component.text(checked ? (radio ? '●' : '✓') : '')],
-      ),
-    ],
-    hover: _color(colors.accent),
-    hoverInk: _color(colors.onAccent),
-  );
-}
-
-_MenuSkin _modernMenuSkin(
-  a.ArcaneTheme theme, {
-  required bool bar,
-  required bool contextual,
-}) {
-  final style = theme.controls!.buttonStyle;
-  final minimal = style == a.ButtonStyleId.minimalism;
-  final neon = style == a.ButtonStyleId.neon;
-  final dropdown = !bar && !contextual;
-  final compact = neon && contextual;
-  final p = theme.colors.roles!;
-  final edge = _color(p.border);
-  final ink = _color(p.popoverForeground);
-  return _MenuSkin(
-    panel: {
-      if (neon) ...{
-        'width': 'max-content',
-        'min-width': bar
-            ? '200px'
-            : compact
-            ? '0'
-            : '10rem',
-        'padding': '.35rem',
-        '--menu-card': _color(p.card),
-        'background': dropdown
-            ? 'color-mix(in srgb, var(--menu-card) 78%, transparent)'
-            : 'var(--menu-card)',
-        'backdrop-filter': 'blur(18px)',
-        '-webkit-backdrop-filter': 'blur(18px)',
-        'box-shadow': '0 18px 48px rgba(0,0,0,.32)',
-      } else ...{
-        'width': 'max-content',
-        'min-width': bar ? '12rem' : '8rem',
-        'padding': '.25rem',
-        'background': _color(p.popover),
-        'box-shadow': minimal
-            ? '0 0 0 1px color-mix(in srgb, $edge 45%, transparent)'
-            : '0 4px 6px rgba(0,0,0,.1),0 2px 4px rgba(0,0,0,.06)',
-      },
+      'min-width': 'min(${bar ? '12rem' : '10rem'},100vw - 2rem)',
+      'padding': '.25rem',
+      'background': _color(p.popover),
+      'box-shadow': _shadcnShadow(p.isDark),
       'max-width': 'calc(100vw - 2rem)',
-      'border': '1px solid ${minimal && contextual ? _color(p.input) : edge}',
+      'border': '1px solid $edge',
       if (p.isDark) '--menu-danger-mix': '20%',
-      'border-radius': minimal
-          ? '0'
-          : neon
-          ? '4px'
-          : '8px',
+      'border-radius': '10px',
       'color': ink,
       'overflow-x': 'hidden',
     },
     separator: {
-      'height': neon && !dropdown ? '0' : '1px',
+      'height': '1px',
       'background': edge,
-      'margin': neon ? (dropdown ? '.35rem 0' : '0') : '.25rem -.25rem',
+      'margin': '.25rem -.25rem',
     },
     row: (item, checked, destructive) => {
-      'min-height': minimal ? 'var(--minimalism-touch-height, 2rem)' : '0',
-      'padding': compact
-          ? '0'
-          : neon
-          ? (bar ? '8px 10px' : '8px 12px')
-          : '.375rem .5rem',
-      if (checked != null)
-        'padding-left': compact
-            ? '1rem'
-            : neon
-            ? '36px'
-            : '2rem',
-      if (dropdown && checked == null && minimal)
-        'font-family': 'Hack, monospace',
-      if (dropdown && checked == null && neon)
-        'font-family': 'Arial, sans-serif',
-      'font-size': compact ? '1rem' : '.875rem',
-      'line-height': neon
-          ? (dropdown && checked == null ? 'normal' : '1.6')
-          : '1.25rem',
+      'min-height': '0',
+      'padding': '.375rem .5rem',
+      if (checked != null) 'padding-inline-${select ? 'end' : 'start'}': '2rem',
+      'font-size': '.875rem',
+      'line-height': '1.25rem',
       'font-weight': '400',
       'color': destructive ? _color(p.destructive) : ink,
       'background': 'transparent',
       'border': 'none',
-      'border-radius': minimal || compact
-          ? '0'
-          : neon
-          ? '4px'
-          : '6px',
+      'border-radius': '6px',
       if (!item.enabled) 'opacity': '.5',
     },
     indicators: (checked, radio) => [
-      if (checked)
-        if (minimal)
-          _el(
-            'span',
-            attrs: {'aria-hidden': 'true', 'data-minimal-indicator': ''},
-          )
-        else
-          _el(
-            'span',
-            attrs: {'aria-hidden': 'true'},
-            css: {
-              'position': 'absolute',
-              'left': compact
-                  ? '0'
-                  : neon
-                  ? '12px'
-                  : '.5rem',
-            },
-            children: [
-              _el(
-                'span',
-                css: {
-                  'display': 'inline-block',
-                  'font': '${radio ? 16 : 12}px/1 ArcaneLucide',
-                },
-                children: [
-                  h.Component.text(
-                    (radio ? a.ArcaneIcon.dot() : a.ArcaneIcon.check())
-                        .character,
-                  ),
-                ],
-              ),
-            ],
-          ),
+      if (checked) _shadcnMenuMark(radio: radio && !select, end: select),
     ],
-    hover: neon
-        ? 'color-mix(in srgb, ${_color(p.primary)} 14%, transparent)'
-        : _color(p.accent),
-    hoverInk: neon
-        ? (p.isDark ? '#34d399' : '#065f46')
-        : _color(p.accentForeground),
+    heading: const {'padding': '6px 8px', 'font-weight': '600'},
+    hover: _color(p.accent),
+    hoverInk: _color(p.accentForeground),
   );
 }
 
-const _menuSkinCss = '''
-@media (forced-colors:none) {
-  .arcane-ui [data-menu-style=plain] > [data-menu-index]:focus-visible {
-    outline:none;
-  }
+// A list set in the text face on card stock, ruled off like an index.
+_MenuSkin _bookMenuSkin(
+  a.ArcaneTheme theme, {
+  required bool bar,
+  required bool contextual,
+}) {
+  final p = theme.colors.roles!;
+  final ink = _color(p.popoverForeground);
+  return _MenuSkin(
+    panel: {
+      'width': 'max-content',
+      'min-width':
+          'min(${bar
+              ? '13rem'
+              : contextual
+              ? '11rem'
+              : '10rem'},100vw - 2rem)',
+      'max-width': 'calc(100vw - 2rem)',
+      'padding': '5px 0 6px',
+      'background': _color(p.popover),
+      ..._runningEdge(p),
+      'box-shadow': '0 2px 6px ${_color(theme.shadowColor)}',
+      'color': ink,
+      'overflow-x': 'hidden',
+    },
+    separator: {
+      'height': '1px',
+      'background': _color(p.border),
+      'margin': '6px 14px',
+    },
+    heading: {
+      'padding': '6px 14px 2px',
+      'font-size': '1rem',
+      'font-weight': '600',
+      'font-variant-caps': 'small-caps',
+      'letter-spacing': '.03em',
+      'color': 'var(--muted)',
+    },
+    row: (item, checked, destructive) => {
+      'min-height': '34px',
+      'padding': '5px 14px',
+      'padding-inline-start': 'var(--menu-inset,14px)',
+      'font-family': _family(theme.typefaces.sans),
+      'font-size': '1rem',
+      'line-height': '1.4',
+      'font-weight': '400',
+      'color': destructive ? _color(p.destructive) : ink,
+      'background': 'transparent',
+      'border': 'none',
+      'border-radius': '0',
+      if (!item.enabled) 'opacity': '.5',
+    },
+    indicators: (checked, radio) => [
+      if (checked && !radio)
+        _penMark({
+          'position': 'absolute',
+          'inset-inline-start': '12px',
+          'color': _color(p.primary),
+        })
+      else if (checked)
+        _menuMark(radio: true, start: '14px', color: _color(p.primary)),
+    ],
+    hover: _color(p.accent),
+    hoverInk: _color(p.accentForeground),
+  );
 }
+
+/// The mark beside a checked row. The icon face has no dot that is large
+/// enough to read, so the stylesheet draws it.
+h.Component _menuMark({
+  required bool radio,
+  required String start,
+  String? color,
+}) => _el(
+  'span',
+  attrs: {'aria-hidden': 'true', if (radio) 'data-menu-dot': ''},
+  css: {
+    'position': 'absolute',
+    'inset-inline-start': start,
+    'color': ?color,
+    if (!radio) 'font': '12px/1 ArcaneLucide',
+  },
+  children: [if (!radio) h.Component.text(a.ArcaneIcon.check().character)],
+);
+
+const _lit =
+    ':is(:focus-visible,:hover:not(:focus-visible ~ *,:has(~ :focus-visible)))';
+
+const _filledRows =
+    ':is([data-menu-style=arcane],[data-menu-style=minimalism],[data-menu-style=studio])';
+
+const _menuSkinCss =
+    '''
+.arcane-ui [data-menu-dot]{border:3px solid;border-radius:50%;margin-inline-start:3px}
 @supports (width:calc-size(max-content,round(up,size,1px))) {
   .arcane-ui [data-menu-intrinsic]{width:calc-size(max-content,round(up,size,1px))!important}
 }
+/* The keys of a row are quiet until it lights. */
+.arcane-ui [data-menu-style] kbd{color:var(--muted)}
+.arcane-ui [data-menu-style] > [data-menu-index]:not(:disabled):is($_lit,[aria-expanded=true]) kbd{color:inherit!important}
+.arcane-ui [data-menu-style=shadcn] :is(small,kbd){font-size:.75rem!important;line-height:1rem}
+.arcane-ui [data-menu-style=shadcn] > [data-menu-index]:not([data-menu-destructive],[aria-checked],[aria-selected],[aria-expanded=true],:disabled,:hover,:focus-visible)>span[aria-hidden]{color:var(--muted)}
+.arcane-ui [data-menu-style=shadcn] > [data-menu-index]:focus-visible{outline:1px solid var(--ring);outline-offset:-1px}
+.arcane-ui [data-menu-style=shadcn] kbd{margin-inline-start:12px}
 .arcane-ui [data-menu-style] > [data-menu-index]{
   --control-lift:none;--control-push:none;--control-hover:none;--control-pressed:none;
   --control-pressed-opacity:1;--control-pressed-filter:none;
 }
-.arcane-ui [data-menu-hover]:where(:not([data-menu-style=neon])) > [data-menu-index]:not(:disabled,[disabled]):is(:hover,:focus-visible),
-.arcane-ui [data-menu-style=neon] > :is([aria-checked],[aria-selected]):not(:disabled,[disabled]):is(:hover,:focus-visible) {
+/* The pointer takes focus along, so a row it rests on goes dark once the arrow
+   keys move on. */
+.arcane-ui [data-menu-hover] > [data-menu-index]:not(:disabled,[disabled])$_lit {
   background:var(--menu-hover)!important;color:var(--menu-hover-ink)!important
 }
-.arcane-ui :is([data-menu-style=shadcn],[data-menu-style=minimalism]) > [data-menu-destructive]:not(:disabled):is(:hover,:focus-visible){
+/* The row of an open submenu. */
+.arcane-ui [data-menu-hover]:not($_filledRows) > [aria-expanded=true]:not(:disabled){
+  background:var(--menu-hover)!important;color:var(--menu-hover-ink)!important
+}
+/* Where a fill alone marks the keyboard position, an open row gets a tint. */
+.arcane-ui $_filledRows > [aria-expanded=true]:not($_lit){
+  background:color-mix(in srgb,var(--menu-hover) var(--menu-open,14%),transparent)!important
+}
+@media (forced-colors:none) {
+  .arcane-ui $_filledRows > [data-menu-index]:focus-visible{outline:none}
+  .arcane-ui $_filledRows > [aria-expanded=true]:focus-visible{outline:2px solid;outline-offset:-4px}
+}
+.arcane-ui [data-menu-style=minimalism] kbd{margin-inline-start:.75rem}
+.arcane-ui [data-menu-style=minimalism] :is(kbd,small){font-size:.75rem!important}
+.arcane-ui [data-menu-style=minimalism] > [data-menu-index]$_lit small{color:inherit!important}
+.arcane-ui [data-menu-style=minimalism] > [data-menu-destructive]:not(:disabled)$_lit{
+  background:var(--menu-danger)!important;color:var(--menu-danger-ink)!important
+}
+.arcane-ui :is([data-menu-style=shadcn],[data-menu-style=neon]) > [data-menu-destructive]:not(:disabled)$_lit{
   background:color-mix(in srgb,var(--menu-danger) var(--menu-danger-mix,10%),transparent)!important;
   color:var(--menu-danger)!important
-}
-@media(prefers-reduced-transparency:reduce){
-  .arcane-ui [data-menu-style=neon]{
-    background:var(--menu-card)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important
-  }
 }
 ''';

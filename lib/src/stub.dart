@@ -15,6 +15,14 @@ VoidCallback watchViewport(void Function(double top, double bottom) onChange) =>
     () {};
 VoidCallback observe(h.BuildContext c, ValueChanged<BoxConstraints> resize) =>
     () {};
+VoidCallback fitHeading(
+  h.BuildContext c, {
+  required double size,
+  required String font,
+  required bool fixed,
+  required bool oneLine,
+  required ValueChanged<double> report,
+}) => () {};
 VoidCallback watchMotionVisibility(
   h.BuildContext context,
   ValueChanged<bool> update, {
@@ -43,6 +51,7 @@ VoidCallback sampleSignal(
   VoidCallback? onReduced,
 }) => () {};
 
+void focusEditor(h.BuildContext context) {}
 void writeValue(
   h.BuildContext context,
   String value, {
@@ -59,7 +68,19 @@ h.Component multilineText(String value) {
   return dom.RawText(content.replaceAll('\n', '&#10;'));
 }
 
-void focusMenu(h.BuildContext context, int? index) {}
+void focusMenu(
+  h.BuildContext context,
+  int? index, {
+  int level = 0,
+  bool fromTop = false,
+}) {}
+void focusRow(web.HTMLElement row) {}
+void turnMenubar(h.BuildContext context, int step, {required bool open}) {}
+void focusField(web.Event event) {}
+VoidCallback holdFocus() => () {};
+VoidCallback watchPresses() => () {};
+bool cascadesMenus() => false;
+Map<String, String> popupSize(String id, {bool fitted = false}) => const {};
 VoidCallback anchorMenu(
   h.BuildContext context,
   DropdownAlignment alignment,
@@ -84,6 +105,12 @@ VoidCallback rememberScroll(h.BuildContext context, String id) => () {};
 void focusFloating(h.BuildContext context, bool popup) {}
 
 void paintCarousel(h.BuildContext context, CarouselTrack track) {}
+
+void stackTabs(h.BuildContext context) {}
+
+VoidCallback watchTabs(h.BuildContext context) => () {};
+
+VoidCallback revealTab(h.BuildContext context) => () {};
 
 VoidCallback observeGallery(
   h.BuildContext context,

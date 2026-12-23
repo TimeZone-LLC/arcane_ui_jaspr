@@ -1,3 +1,6 @@
+@TestOn('vm')
+library;
+
 import 'package:arcane_ui/arcane_ui.dart' as a;
 import 'package:arcane_ui_jaspr/arcane_ui_jaspr.dart';
 import 'package:jaspr_test/server_test.dart';

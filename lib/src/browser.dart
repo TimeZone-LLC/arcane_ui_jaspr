@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
+import 'dart:math' as math;
 import 'dart:js_interop_unsafe';
 
 import 'package:arcane_ui/arcane_ui.dart';
+import 'package:arcane_ui_jaspr/src/heading_fit.dart';
+import 'package:arcane_ui_jaspr/src/tab_rows.dart';
 import 'package:jaspr/client.dart' as h;
 import 'package:web/web.dart' as web;
 
@@ -139,6 +142,20 @@ void writeValue(
   // Avoid resetting selection or an in-progress IME composition.
   if (onlyIfEmpty && field.value.isNotEmpty) return;
   if (field.value != value) field.value = value;
+}
+
+/// Focuses an editor that has just appeared, unless the reader is typing
+/// somewhere else.
+void focusEditor(h.BuildContext context) {
+  final root = _element(context);
+  final target = root != null && root.matches('input,textarea')
+      ? root
+      : root?.querySelector('input,textarea');
+  final active = web.document.activeElement;
+  if (target == null || active != null && active.matches('input,textarea')) {
+    return;
+  }
+  (target as web.HTMLElement).focus();
 }
 
 void preserveInputs(h.BuildContext c) {
@@ -354,20 +371,112 @@ VoidCallback watchViewport(void Function(double top, double bottom) onChange) {
   };
 }
 
+/// The stylesheet sets the smallest target of a finger on every theme root.
+bool _touch(web.Element node) => !const {'', '0', '0px'}.contains(
+  web.window.getComputedStyle(node).getPropertyValue('--touch').trim(),
+);
+
+/// A rectangle would include the scale of a panel that is still opening.
+double _layoutWidth(web.Element node) =>
+    double.tryParse(
+      web.window.getComputedStyle(node).width.replaceAll('px', ''),
+    ) ??
+    node.getBoundingClientRect().width;
+
+/// The width that a builder gets.
+///
+/// Content can need a scrollbar at one width and none at the width that the bar
+/// leaves it. It would change between the two in every frame, so it keeps the
+/// narrower one until a third width comes.
+class _SteadyWidth {
+  double? _last, _before, _wide, _narrow;
+  JSAny? _drawn;
+  bool _answer = false;
+
+  static JSAny? get _now => web.document.timeline.currentTime;
+
+  /// A size that changes in the frame of a report follows from that report.
+  void changed() =>
+      _answer = _drawn != null && _now.strictEquals(_drawn).toDart;
+
+  double of(double next) {
+    if (next != _last) {
+      if (_answer && next == _before) {
+        _wide = math.max(next, _last!);
+        _narrow = math.min(next, _last!);
+      } else if (next != _wide && next != _narrow) {
+        _wide = _narrow = null;
+      }
+      _before = _answer ? _last : null;
+      _last = next;
+      _drawn = _now;
+    }
+    _answer = false;
+    return _narrow ?? next;
+  }
+}
+
+final Set<VoidCallback> _textSized = <VoidCallback>{};
+VoidCallback? _stopText;
+
+/// Calls [changed] with every new size of the root text. A page that keeps its
+/// width reports nothing itself, so one hidden box is as wide as the text.
+VoidCallback _watchText(VoidCallback changed) {
+  if (_textSized.isEmpty) {
+    final web.HTMLElement
+    box = web.document.createElement('div') as web.HTMLElement
+      ..setAttribute('aria-hidden', 'true')
+      ..style.cssText =
+          'position:fixed;top:0;left:0;width:1rem;height:0;visibility:hidden';
+    web.document.body!.append(box);
+    final web.ResizeObserver observer = web.ResizeObserver(
+      (() {
+        for (final VoidCallback listener in _textSized.toList()) {
+          listener();
+        }
+      }).toJS,
+    )..observe(box);
+    _stopText = () {
+      observer.disconnect();
+      box.remove();
+    };
+  }
+  _textSized.add(changed);
+  return () {
+    _textSized.remove(changed);
+    if (_textSized.isEmpty) _stopText!();
+  };
+}
+
 VoidCallback observe(h.BuildContext c, ValueChanged<BoxConstraints> resize) {
   final node = _element(c);
   if (node == null) return () {};
-  // A tight vertical flex item gets its height from the column and its
-  // siblings. Observe that allocation, independent of the builder's content.
-  final slot = node.parentElement;
-  final bounded = slot != null && slot.matches(
-    '.arcane-bounded-column > * > .arcane-expanded-layout',
-  );
+  // An expanded item of a bounded column takes what its siblings leave,
+  // whatever the builder draws.
+  final web.Element? parent = node.parentElement;
+  final web.Element? slot =
+      parent != null &&
+          parent.matches('.arcane-bounded-column > * > .arcane-expanded')
+      ? parent
+      : null;
+  final _SteadyWidth width = _SteadyWidth();
+  // A live subtree can move into a same-origin tool window after mount.
+  var owner = web.window;
+  late final JSFunction callback;
+  void listen(web.Window next) {
+    owner.removeEventListener('resize', callback);
+    owner.visualViewport?.removeEventListener('resize', callback);
+    owner = next;
+    owner.addEventListener('resize', callback);
+    owner.visualViewport?.addEventListener('resize', callback);
+  }
+
   void update() {
+    final next = node.ownerDocument?.defaultView ?? web.window;
+    if (next != owner) listen(next);
     final area = _occlusion();
-    final height = bounded
-        ? slot.getBoundingClientRect().height.toDouble()
-        : web.window.innerHeight.toDouble();
+    final double height =
+        slot?.getBoundingClientRect().height ?? owner.innerHeight.toDouble();
     final size =
         double.tryParse(
           web.window
@@ -378,8 +487,9 @@ VoidCallback observe(h.BuildContext c, ValueChanged<BoxConstraints> resize) {
         16;
     resize(
       BoxConstraints(
-        viewportWidth: web.window.innerWidth.toDouble(),
-        maxWidth: node.getBoundingClientRect().width.toDouble(),
+        touch: _touch(node),
+        viewportWidth: owner.innerWidth.toDouble(),
+        maxWidth: width.of(_layoutWidth(node)),
         maxHeight: height,
         keyboardInset: area.top + area.bottom,
         textScale: size / 16,
@@ -390,27 +500,51 @@ VoidCallback observe(h.BuildContext c, ValueChanged<BoxConstraints> resize) {
   // A responsive rebuild can change this node's height. Run it outside
   // ResizeObserver delivery so WebKit can finish the current layout pass.
   int? frame;
-  final observer = web.ResizeObserver(
+  void schedule() {
+    frame ??= web.window.requestAnimationFrame(
+      ((num _) {
+        frame = null;
+        update();
+      }).toJS,
+    );
+  }
+
+  final web.ResizeObserver observer = web.ResizeObserver(
     (() {
-      frame ??= web.window.requestAnimationFrame(
-        ((num _) {
-          frame = null;
-          update();
-        }).toJS,
-      );
+      width.changed();
+      schedule();
     }).toJS,
   )..observe(node);
-  if (bounded) observer.observe(slot);
-  final callback = update.toJS;
-  web.window.addEventListener('resize', callback);
-  web.window.visualViewport?.addEventListener('resize', callback);
+  if (slot != null) observer.observe(slot);
+  final VoidCallback stopText = _watchText(schedule);
+  callback = update.toJS;
+  listen(node.ownerDocument?.defaultView ?? web.window);
+  // The observer reports a frame late, after content of a guessed width.
+  if (node.getBoundingClientRect().width > 0) update();
   return () {
     observer.disconnect();
+    stopText();
     if (frame != null) web.window.cancelAnimationFrame(frame!);
-    web.window.removeEventListener('resize', callback);
-    web.window.visualViewport?.removeEventListener('resize', callback);
+    owner.removeEventListener('resize', callback);
+    owner.visualViewport?.removeEventListener('resize', callback);
   };
 }
+
+VoidCallback fitHeading(
+  h.BuildContext c, {
+  required double size,
+  required String font,
+  required bool fixed,
+  required bool oneLine,
+  required ValueChanged<double> report,
+}) => watchHeading(
+  _element(c)! as web.HTMLElement,
+  size: size,
+  font: font,
+  fixed: fixed,
+  oneLine: oneLine,
+  report: report,
+);
 
 // Edge contact counts as intersecting in the DOM, even when the entire
 // element is clipped. Request another notification at the first visible area.
@@ -786,6 +920,69 @@ VoidCallback animate(
   };
 }
 
+const String _controls =
+    'a[href],button:enabled,input:enabled,select:enabled,textarea:enabled,'
+    'summary,[tabindex]:not([tabindex="-1"])';
+
+/// The control pressed last, until something takes the focus. Safari leaves
+/// the focus on the page when a button is clicked.
+web.HTMLElement? _pressed;
+
+VoidCallback watchPresses() {
+  final JSFunction press = ((web.Event event) {
+    final web.EventTarget? target = event.target;
+    _pressed = target.isA<web.Element>()
+        ? (target as web.Element).closest(_controls) as web.HTMLElement?
+        : null;
+  }).toJS;
+  final JSFunction focus = ((web.Event _) => _pressed = null).toJS;
+  web.document.addEventListener('pointerdown', press, true.toJS);
+  web.document.addEventListener('focusin', focus, true.toJS);
+  return () {
+    web.document.removeEventListener('pointerdown', press, true.toJS);
+    web.document.removeEventListener('focusin', focus, true.toJS);
+  };
+}
+
+/// Notes the focus before a theme rebuilds the page. The result returns it to
+/// the same control, or to the one that took its place.
+VoidCallback holdFocus() {
+  final web.Element? active = web.document.activeElement;
+  if (active == null || !active.isA<web.HTMLElement>()) return () {};
+  final web.Element? layer = active.closest('dialog,[popover]');
+  final web.Element scope = layer ?? web.document.body!;
+  List<web.HTMLElement> within(String selector) {
+    final web.NodeList nodes = scope.querySelectorAll(selector);
+    return <web.HTMLElement>[
+      for (int i = 0; i < nodes.length; i++) nodes.item(i)! as web.HTMLElement,
+    ];
+  }
+
+  String name(web.Element node) =>
+      node.getAttribute('data-day') ??
+      node.getAttribute('aria-label') ??
+      node.textContent!.trim();
+  final int place = within(active.tagName).indexOf(active as web.HTMLElement);
+  void give(web.HTMLElement? control) =>
+      control?.focus(web.FocusOptions(preventScroll: true));
+  // A dialog is shown again after the callbacks of the frame.
+  return () => scheduleMicrotask(() {
+    if (web.document.activeElement != web.document.body) return;
+    if (active.isConnected) return give(active);
+    final String label = name(active);
+    final List<web.HTMLElement> peers = within(active.tagName);
+    final Iterable<web.HTMLElement> twins = peers.where(
+      (web.HTMLElement node) => label.isNotEmpty && name(node) == label,
+    );
+    if (layer == null) return give(twins.singleOrNull);
+    give(
+      twins.firstOrNull ??
+          (label.isEmpty ? peers.elementAtOrNull(place) : null) ??
+          within(_controls).firstOrNull,
+    );
+  });
+}
+
 class PanelController {
   web.HTMLDialogElement? _dialog;
   web.HTMLElement? _trigger;
@@ -816,7 +1013,8 @@ class PanelController {
     if (previous == null) {
       _dialog = dialog;
       final active = web.document.activeElement;
-      if (active != null && active.isA<web.HTMLElement>()) {
+      _trigger = active == web.document.body ? _pressed : null;
+      if (_trigger == null && active.isA<web.HTMLElement>()) {
         _trigger = active as web.HTMLElement;
         // Own restoration even if restoreFocus changes while open.
         _trigger!.blur();
@@ -832,6 +1030,23 @@ class PanelController {
     } else {
       dialog.show();
       web.document.addEventListener('click', _outside, true.toJS);
+    }
+    _enter(dialog);
+  }
+
+  /// A title bar puts its close button first, but a reader starts in the
+  /// contents. A control out of sight would scroll the first lines away.
+  void _enter(web.HTMLDialogElement dialog) {
+    if (web.document.activeElement?.matches('[data-panel-close]') != true) {
+      return;
+    }
+    final web.HTMLElement? first = dialog.querySelector(
+      ':is($_controls):not([data-panel-close])',
+    ) as web.HTMLElement?;
+    if (first != null &&
+        first.getBoundingClientRect().bottom <=
+            dialog.getBoundingClientRect().bottom) {
+      first.focus();
     }
   }
 
@@ -904,28 +1119,119 @@ VoidCallback sampleSignal(
 
 h.Component multilineText(String value) => h.Component.text(value);
 
-void focusMenu(h.BuildContext context, int? index) {
+/// Whether a submenu opens beside its row: a mouse, and room for two panels.
+bool cascadesMenus() =>
+    web.window.innerWidth >= 640 &&
+    web.window.matchMedia('(hover:hover) and (pointer:fine)').matches;
+
+/// Puts a submenu beside the row that opened it, on the side with room.
+void _placeFlyout(web.HTMLElement panel, ({double top, double bottom}) area) {
+  final owner = panel.parentElement!;
+  final row = owner.querySelector(':scope>[aria-expanded=true]');
+  if (row == null) return;
+  if (!panel.matches(':popover-open')) panel.showPopover();
+  final height = web.window.innerHeight - area.top - area.bottom;
+  panel.style.maxHeight = '${math.max(48, height - 16)}px';
+  final from = owner.getBoundingClientRect();
+  final room = web.window.innerWidth - 8.0;
+  final gap = panel.getAttribute('data-menu-style') == 'win95' ? -3 : 4;
+  final right = from.right + gap;
+  final left = from.left - gap - panel.offsetWidth;
+  final fitsRight = right + panel.offsetWidth <= room;
+  final after = panel.matches(':dir(rtl)')
+      ? left < 8 && fitsRight
+      : fitsRight || left < 8;
+  final first =
+      panel.querySelector(':scope>[data-menu-index]') as web.HTMLElement?;
+  final top = row.getBoundingClientRect().top - (first?.offsetTop ?? 0);
+  final lowest = web.window.innerHeight - area.bottom - panel.offsetHeight - 8;
+  panel.style.left =
+      '${(after ? right : left).clamp(8, math.max(8, room - panel.offsetWidth))}px';
+  panel.style.top =
+      '${top.clamp(area.top + 8, math.max(area.top + 8, lowest))}px';
+}
+
+/// Shows a level [fromTop] when it replaces another one in the same panel.
+void focusMenu(
+  h.BuildContext context,
+  int? index, {
+  int level = 0,
+  bool fromTop = false,
+}) {
   final selector = index == null
-      ? '[aria-haspopup=menu],[data-nav-trigger],[data-select-trigger],[data-combobox-trigger],[data-date-trigger]'
-      : '[data-menu-index="$index"]';
+      ? '[aria-haspopup=menu],button[aria-expanded],[data-select-trigger],[data-combobox-trigger],[data-date-trigger]'
+      : '[data-menu-level="$level"]>[data-menu-index="$index"]';
   final root = _element(context);
   final target = root?.querySelector(selector) as web.HTMLElement?;
   if (target == null) return;
-  final popup =
-      root?.querySelector('[data-menu-fit-trigger]') as web.HTMLElement?;
-  if (popup == null) {
-    target.focus();
-    return;
-  }
+  final submenu = target.closest('[data-menu-flyout]') as web.HTMLElement?;
+  if (submenu != null) _placeFlyout(submenu, _occlusion());
+  if (fromTop) target.parentElement!.scrollTop = 0;
+  if (index != null) return focusRow(target);
   // Keep the document and any scrollable drawer at their existing offsets.
-  target.focus(web.FocusOptions(preventScroll: true));
-  if (index == null) return;
-  final row = target.getBoundingClientRect();
-  final bounds = popup.getBoundingClientRect();
-  if (row.top < bounds.top) {
-    popup.scrollTop += row.top - bounds.top;
-  } else if (row.bottom > bounds.bottom) {
-    popup.scrollTop += row.bottom - bounds.bottom;
+  target.focus(
+    web.FocusOptions(
+      preventScroll: root!.querySelector('[data-menu-fit-trigger]') != null,
+    ),
+  );
+}
+
+/// Focuses the trigger [step] places further in the menu bar around a menu,
+/// and presses it to [open] its menu.
+void turnMenubar(h.BuildContext context, int step, {required bool open}) {
+  final web.Element menu = _element(context)!;
+  final web.NodeList nodes = menu
+      .closest('[data-menubar]')!
+      .querySelectorAll('[data-menubar-trigger]:enabled');
+  final List<web.HTMLElement> triggers = <web.HTMLElement>[
+    for (int i = 0; i < nodes.length; i++) nodes.item(i)! as web.HTMLElement,
+  ];
+  final int from = triggers.indexWhere(
+    (web.HTMLElement trigger) => menu.contains(trigger),
+  );
+  final web.HTMLElement next = triggers[(from + step) % triggers.length];
+  next.focus();
+  if (open) next.click();
+}
+
+/// Focuses a [row] of a popup or dialog and scrolls nothing around it, until
+/// all of the row shows. Firefox otherwise stops short of its edge.
+void focusRow(web.HTMLElement row) {
+  final web.Element? popup = row.closest('[popover],dialog');
+  if (popup == null) return row.focus();
+  row.focus(web.FocusOptions(preventScroll: true));
+  web.Element part = row;
+  while (part != popup) {
+    part = part.parentElement!;
+    final web.HTMLElement view = part as web.HTMLElement;
+    if (part != popup &&
+        !const {
+          'auto',
+          'scroll',
+        }.contains(web.window.getComputedStyle(view).overflowY)) {
+      continue;
+    }
+    final web.DOMRect bounds = row.getBoundingClientRect();
+    final double top = view.getBoundingClientRect().top + view.clientTop;
+    final double bottom = top + view.clientHeight;
+    // Safari scrolls by whole pixels.
+    if (bounds.top < top) {
+      view.scrollTop += (bounds.top - top).floor();
+    } else if (bounds.bottom > bottom) {
+      view.scrollTop += (bounds.bottom - bottom).ceil();
+    }
+  }
+}
+
+/// Focuses the field next to the button of [event], which can leave the page
+/// with its own press.
+void focusField(web.Event event) {
+  web.Element? part = event.currentTarget as web.Element?;
+  while ((part = part?.parentElement) != null) {
+    final field = part!.querySelector(
+      'input:enabled,[aria-haspopup=dialog]:enabled',
+    );
+    if (field != null) return (field as web.HTMLElement).focus();
   }
 }
 
@@ -936,6 +1242,25 @@ void focusMenu(h.BuildContext context, int? index) {
   }
   final rect = (event.currentTarget as web.HTMLElement).getBoundingClientRect();
   return (x: pointer.clientX - rect.left, y: pointer.clientY - rect.top);
+}
+
+/// The size of the open popup [id]. A render writes the whole style attribute,
+/// and a popup without its measured height loses its scroll offset.
+Map<String, String> popupSize(String id, {bool fitted = false}) {
+  final popup = web.document.getElementById(id) as web.HTMLElement?;
+  if (popup == null) return const {};
+  return {
+    for (final name in [
+      if (fitted) 'width',
+      'max-height',
+      '--date-width',
+      '--menu-trigger-width',
+      '--menu-span',
+    ])
+      if (popup.style.getPropertyValue(name) case final value
+          when value.isNotEmpty)
+        name: value,
+  };
 }
 
 /// The popover remains in the themed subtree while painting above clipping
@@ -961,12 +1286,18 @@ VoidCallback anchorMenu(
               ? root.querySelector('[data-combobox-trigger]')
               : root.firstElementChild)
           as web.HTMLElement;
-  if (button.matches(':disabled,fieldset:disabled *')) {
+  // A hint may tell why its button is disabled.
+  final String blocked =
+      floating == null || floating.triggerType == FloatingTrigger.click
+      ? ':disabled,fieldset:disabled *'
+      : 'fieldset:disabled *';
+  if (button.matches(blocked)) {
     dismiss();
     return () {};
   }
   bool disposed = false;
-  void place() {
+  late final web.MutationObserver restyle;
+  void position() {
     if (disposed || !popup.isConnected) return;
     final rect = button.getBoundingClientRect();
     final width = web.window.innerWidth;
@@ -995,7 +1326,10 @@ VoidCallback anchorMenu(
         width: popup.offsetWidth.toDouble(),
         height: popup.offsetHeight.toDouble(),
         position: floating.position,
-        offset: floating.offset.toDouble(),
+        // The tail of a balloon needs room to reach its speaker.
+        offset: popup.getAttribute('data-balloon') == 'tail'
+            ? math.max(floating.offset.toDouble(), 18)
+            : floating.offset.toDouble(),
         rtl: web.window.getComputedStyle(button).direction == 'rtl',
       );
       popup.setAttribute(
@@ -1007,6 +1341,14 @@ VoidCallback anchorMenu(
             : point.left + popup.offsetWidth <= rect.left
             ? 'right'
             : 'left',
+      );
+      popup.style.setProperty(
+        '--floating-aim-x',
+        '${rect.left + rect.width / 2 - point.left}px',
+      );
+      popup.style.setProperty(
+        '--floating-aim-y',
+        '${triggerTop + rect.height / 2 - point.top}px',
       );
       popup.style.left = '${point.left}px';
       popup.style.top = '${area.top + point.top}px';
@@ -1034,24 +1376,32 @@ VoidCallback anchorMenu(
         '${root.getBoundingClientRect().width}px',
       );
     }
+    // Minimalism rows reach the panel's edge, so its context menu opens just
+    // off the pointer.
+    final nudge = origin != null && style == 'minimalism' ? 2 : 0;
     final gap = date != null
         ? switch (date) {
             'win95' => 2,
             'neucomic' || 'neubrutalism' => 16,
+            'minimalism' => 0,
             _ => 8,
           }
         : popup.hasAttribute('data-context-panel')
-        ? 0
+        ? nudge
+        : popup.getAttribute('data-floating-style') == 'neubrutalism'
+        ? 8
         : switch ((style, bar)) {
             ('win95', true) => 1,
             ('ascii', false) ||
             ('win95', false) ||
             ('neucomic' || 'neubrutalism', true) => 0,
-            ('ascii' || 'minimalism' || 'shadcn', true) ||
+            // The panel hangs from the rule of its trigger.
+            ('minimalism', _) => 0,
+            ('ascii' || 'shadcn', true) ||
             ('neon' || 'neucomic' || 'neubrutalism', _) => 8,
             _ => 4,
           };
-    final inset = bar && (style == 'minimalism' || style == 'shadcn') ? 4 : 0;
+    final inset = bar && style == 'shadcn' ? 4 : 0;
     if (fitTrigger) {
       popup.style.setProperty('--menu-trigger-width', '${rect.width}px');
     } else if (select || combo) {
@@ -1059,22 +1409,42 @@ VoidCallback anchorMenu(
       popup.style.width =
           '${rect.width.ceil().clamp(minimum, width < minimum + 16 ? minimum : width - 16)}px';
     } else if (popup.hasAttribute('data-menu-anchor-width')) {
-      // The original sizes a dropdown to its enclosing control, rounding
-      // fractional columns outwards. A popover is outside normal flow.
-      final anchor = root.getBoundingClientRect().width.ceil();
-      popup.style.width =
-          '${anchor.clamp(160, width < 176 ? 160 : width - 16)}px';
+      // A dropdown spans its enclosing control, rounding fractional columns
+      // outwards, and grows past a narrow one until its labels fit.
+      popup.style.setProperty('--menu-span', '0px');
+      final span = math.max(
+        root.getBoundingClientRect().width,
+        _layoutWidth(popup),
+      );
+      popup.style.setProperty('--menu-span', '${span.ceil()}px');
     }
     final availableAbove = anchorTop - gap - 8;
     final availableBelow = height - anchorBottom - gap - 8;
     final above =
         availableBelow < popup.scrollHeight && availableAbove > availableBelow;
-    final available = above ? availableAbove : availableBelow;
-    final limit = (combo || select) && height > 336 ? 320 : height - 16;
+    // A month covers its field before it scrolls. The bar would take the width
+    // of the days.
+    final available = date != null
+        ? height - 16
+        : above
+        ? availableAbove
+        : availableBelow;
+    // Height at which a list of choices scrolls in a taller window. The rows
+    // of a select are taller than those of a combobox.
+    final int? rows = switch (style) {
+      _ when !combo && !select => null,
+      'neubrutalism' => null,
+      'knowledgeBase' => 400,
+      _ when select => 400,
+      _ => 320,
+    };
+    final limit = rows != null && height > rows + 16 ? rows : height - 16;
     popup.style.maxHeight = '${available.clamp(48, limit < 48 ? 48 : limit)}px';
     final left = origin != null
-        ? rect.left + origin.x
+        ? rect.left + origin.x + nudge
         : switch (alignment) {
+            DropdownAlignment.left when button.matches(':dir(rtl)') =>
+              (resting?.right ?? rect.right) - popup.offsetWidth + inset,
             DropdownAlignment.left => (resting?.left ?? rect.left) - inset,
             DropdownAlignment.center =>
               rect.left + (rect.width - popup.offsetWidth) / 2,
@@ -1083,12 +1453,36 @@ VoidCallback anchorMenu(
     final top = above
         ? anchorTop - popup.offsetHeight - gap
         : anchorBottom + gap;
+    final double side = ((width - popup.offsetWidth) / 2).clamp(0, 8);
     popup.style.left =
-        '${left.clamp(8, (width - popup.offsetWidth - 8).clamp(8, double.infinity))}px';
+        '${left.clamp(side, math.max(side, width - popup.offsetWidth - side))}px';
     popup.style.top =
         '${area.top + top.clamp(8, (height - popup.offsetHeight - 8).clamp(8, double.infinity))}px';
   }
 
+  void place() {
+    final offset = popup.scrollTop;
+    position();
+    // The search for a width can lay the rows out shorter for a moment.
+    if (popup.scrollTop != offset) popup.scrollTop = offset;
+    final submenus = popup.querySelectorAll('[data-menu-flyout]');
+    for (int i = 0; i < submenus.length; i++) {
+      _placeFlyout(submenus.item(i)! as web.HTMLElement, _occlusion());
+    }
+    restyle.takeRecords();
+  }
+
+  // A render writes the whole style attribute, which drops the position.
+  restyle = web.MutationObserver(place.toJS);
+  restyle.observe(
+    popup,
+    web.MutationObserverInit(
+      attributes: true,
+      attributeFilter: ['style'.toJS].toJS,
+      childList: popup.hasAttribute('data-menu-level'),
+      subtree: popup.hasAttribute('data-menu-level'),
+    ),
+  );
   if (popup.hasProperty('showPopover'.toJS).toDart &&
       !popup.matches(':popover-open')) {
     popup.showPopover();
@@ -1098,21 +1492,27 @@ VoidCallback anchorMenu(
     place();
     final target = date == null
         ? popup.querySelector('input:enabled, [role=option]:enabled')
-        : popup.querySelector('[data-calendar][aria-pressed=true]:enabled') ??
-              popup.querySelector('[data-calendar][aria-pressed]:enabled');
+        : popup.querySelector('[data-day][tabindex="0"]:enabled');
     (target as web.HTMLElement? ?? popup).focus(
       web.FocusOptions(preventScroll: true),
     );
   }
+  // A press beside the rows or on a disabled one focuses the popup itself,
+  // where no key would reach a row.
+  final keepRow = ((web.FocusEvent event) {
+    final row = relatedFocus(event);
+    if (row != null &&
+        popup.contains(row) &&
+        (event.target as web.Element).hasAttribute('popover')) {
+      row.focus(web.FocusOptions(preventScroll: true));
+    }
+  }).toJS;
+  if (floating == null) popup.addEventListener('focusin', keepRow);
   int? placementFrame;
   final observer = web.ResizeObserver(
     (JSArray<web.ResizeObserverEntry> _, web.ResizeObserver _) {
-      if (!combo && date == null) {
-        place();
-        return;
-      }
-      // Filtering can flip the popup and change its height. Avoid resizing
-      // the observed element inside WebKit's current layout pass.
+      // New rows or a filter can flip the popup and change its height. Avoid
+      // resizing the observed element inside WebKit's current layout pass.
       placementFrame ??= web.window.requestAnimationFrame(
         ((num _) {
           placementFrame = null;
@@ -1128,7 +1528,7 @@ VoidCallback anchorMenu(
   }
   final fieldsets = web.MutationObserver(
     (() {
-      if (!disposed && button.matches(':disabled,fieldset:disabled *')) {
+      if (!disposed && button.matches(blocked)) {
         dismiss();
       }
     }).toJS,
@@ -1147,7 +1547,11 @@ VoidCallback anchorMenu(
     );
   }
   final move = ((web.Event event) {
-    if (event.target != popup) place();
+    // An open submenu follows its row through a scrolled menu.
+    if (event.target != popup ||
+        popup.querySelector('[data-menu-flyout]') != null) {
+      place();
+    }
   }).toJS;
   final outside = ((web.Event event) {
     if ((floating?.closeOnOutsideClick ?? true) &&
@@ -1184,6 +1588,8 @@ VoidCallback anchorMenu(
   return () {
     disposed = true;
     observer.disconnect();
+    restyle.disconnect();
+    popup.removeEventListener('focusin', keepRow);
     if (placementFrame != null) {
       web.window.cancelAnimationFrame(placementFrame!);
     }
@@ -1283,6 +1689,71 @@ void paintCarousel(h.BuildContext context, CarouselTrack track) {
     final inert = !track.interactive(i);
     if (child.inert != inert) child.inert = inert;
   }
+}
+
+web.HTMLElement? _tabStrip(h.BuildContext context) =>
+    _element(context)?.querySelector(':scope > [role=tablist]')
+        as web.HTMLElement?;
+
+void stackTabs(h.BuildContext context) {
+  if (_tabStrip(context) case final web.HTMLElement strip) stackTabRows(strip);
+}
+
+/// Stacks the tabs again whenever the strip or its font changes.
+VoidCallback watchTabs(h.BuildContext context) {
+  final web.HTMLElement? strip = _tabStrip(context);
+  if (strip == null) return () {};
+  int? frame;
+  final JSFunction again = (() {
+    frame ??= web.window.requestAnimationFrame(
+      ((num _) {
+        frame = null;
+        stackTabRows(strip);
+      }).toJS,
+    );
+  }).toJS;
+  final web.ResizeObserver observer = web.ResizeObserver(again)..observe(strip);
+  web.document.fonts.addEventListener('loadingdone', again);
+  return () {
+    observer.disconnect();
+    web.document.fonts.removeEventListener('loadingdone', again);
+    if (frame case final int id?) web.window.cancelAnimationFrame(id);
+  };
+}
+
+/// Scrolls the strip, and nothing around it, until its selected tab shows.
+/// A late font widens the tabs and a turned phone resizes the strip, so it
+/// looks again until somebody scrolls the strip.
+VoidCallback revealTab(h.BuildContext context) {
+  final web.HTMLElement? strip = _tabStrip(context);
+  if (strip == null) return () {};
+  double? left;
+  // A wider strip scrolls back as far as it must, which nobody asked for.
+  bool scrolled(double from) {
+    final int end = strip.scrollWidth - strip.clientWidth;
+    return (strip.scrollLeft.abs() - math.min(from.abs(), end)).abs() > 1;
+  }
+
+  final JSFunction reveal = (() {
+    final web.Element? tab = strip.querySelector(
+      ':scope > [aria-selected=true]',
+    );
+    if (tab == null) return;
+    if (left case final double from? when scrolled(from)) return;
+    final web.DOMRect row = strip.getBoundingClientRect();
+    final web.DOMRect box = tab.getBoundingClientRect();
+    if (box.left < row.left || box.right > row.right) {
+      strip.scrollLeft += (box.left + box.right - row.left - row.right) / 2;
+    }
+    left = strip.scrollLeft;
+  }).toJS;
+  reveal.callAsFunction();
+  final web.ResizeObserver observer = web.ResizeObserver(reveal)
+    ..observe(strip);
+  for (int i = 0; i < strip.children.length; i++) {
+    observer.observe(strip.children.item(i)!);
+  }
+  return () => observer.disconnect();
 }
 
 VoidCallback observeGallery(

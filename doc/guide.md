@@ -58,6 +58,20 @@ The unprefixed `Screen` is a Jaspr component. The prefixed `ui.Screen` is a shar
 
 Change the title and description in `main.server.dart` to match the page. If you replace the generated showcase, update its sample-specific tests to assert the new page content.
 
+## Serve the theme fonts
+
+The adapter carries every font that the built-in themes name. The browser fetches a file from `packages/arcane_ui_jaspr/fonts` when text on the page first needs it. Keep `NOTICES.txt` and the license files in that directory when you publish the site.
+
+To use your own copy of a font, register it under its plain name in the page's stylesheet. Your files come first in every theme that names the family.
+
+```css
+@font-face {
+  font-family: 'Inter';
+  src: url('/fonts/inter.woff2') format('woff2');
+  font-weight: 400 700;
+}
+```
+
 ## Keep hydration predictable
 
 Hydration attaches the running client to the HTML that was sent to the browser. The server and client must agree on the initial widget order, labels and default form values. If the initial page depends on the current time, a random ID or a local preference, the client may render a different tree.
@@ -206,6 +220,7 @@ Open `http://localhost:8080/` and check that controls respond after loading. Pub
 | --- | --- |
 | HTML appears but buttons never respond | Check the network response for `main.client.dart.js` and any deferred JavaScript files |
 | Icons appear as empty boxes | Check `packages/arcane_ui_jaspr/fonts/lucide.woff2` and the browser’s font policy |
+| Text falls back to a system font | Check that the whole `packages/arcane_ui_jaspr/fonts` directory was published |
 | A subdirectory deployment loses scripts | Inspect the resolved asset URLs at the final project path |
 | A deep link opens the root | Check the hash, the router’s parser and its history subscription |
 | Image validation fails | Check whether the site’s image policy permits the data URLs used by the decoder |

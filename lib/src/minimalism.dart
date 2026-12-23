@@ -52,7 +52,7 @@ class _MinimalismState extends h.State<_Minimalism> {
     const hidden = {'aria-hidden': 'true'};
     const mark = h.Component.text('+');
     final mono = theme.fonts?.mono;
-    final monoFont = mono == null ? 'monospace' : '${_family(mono)}, monospace';
+    final monoFont = mono == null ? 'monospace' : _family(mono);
     final animate =
         w.animated &&
         !theme.reducedMotion &&
@@ -92,6 +92,10 @@ class _MinimalismState extends h.State<_Minimalism> {
           attrs: attrs,
           css: {
             'font-family': monoFont,
+            if (mono != null && a.isBitmapFace(mono)) ...{
+              'font-size': _rem(a.crispSize(mono, 10)),
+              'letter-spacing': '0',
+            },
             if (theme.colors.roles case final roles?)
               '--datum-rule': _color(roles.border),
           },
@@ -188,36 +192,45 @@ class _MinimalismState extends h.State<_Minimalism> {
           css: {'--au-mono': monoFont},
           children: [
             _el(
-              'span',
-              classes: 'au-guides',
-              attrs: hidden,
+              'div',
+              classes: 'au-disc',
               children: [
-                _el('span', classes: 'au-origin', children: [mark]),
-                for (var i = 0; i < 3; i++)
+                _el(
+                  'span',
+                  classes: 'au-guides',
+                  attrs: hidden,
+                  children: [
+                    _el('span', classes: 'au-origin', children: [mark]),
+                    for (var i = 0; i < 3; i++)
+                      _el(
+                        'span',
+                        classes: 'au-ring',
+                        css: {
+                          'height':
+                              'min(${100 - 2 * w.inset(i)}cqw,${100 - 2 * w.inset(i)}cqh)',
+                        },
+                      ),
+                  ],
+                ),
+                for (var i = 0; i < w.count; i++)
                   _el(
-                    'span',
-                    classes: 'au-ring',
-                    css: {'inset': '${w.inset(i)}%'},
+                    'div',
+                    classes: 'au-track',
+                    key: w.children.isEmpty || w.children[i].key == null
+                        ? null
+                        : h.ValueKey(w.children[i].key),
+                    attrs: w.children.isEmpty ? hidden : null,
+                    css: {
+                      '--radius-y': '${w.inset(i) - 50}cqi',
+                      '--phase': '${w.phase(i)}deg',
+                      '--period': ms(w.period(i)),
+                    },
+                    children: [
+                      w.children.isEmpty ? mark : host.render(w.children[i]),
+                    ],
                   ),
               ],
             ),
-            for (var i = 0; i < w.count; i++)
-              _el(
-                'div',
-                classes: 'au-track',
-                key: w.children.isEmpty || w.children[i].key == null
-                    ? null
-                    : h.ValueKey(w.children[i].key),
-                attrs: w.children.isEmpty ? hidden : null,
-                css: {
-                  '--radius-y': '${w.inset(i) - 50}cqi',
-                  '--phase': '${w.phase(i)}deg',
-                  '--period': ms(w.period(i)),
-                },
-                children: [
-                  w.children.isEmpty ? mark : host.render(w.children[i]),
-                ],
-              ),
           ],
         );
     }
@@ -226,7 +239,7 @@ class _MinimalismState extends h.State<_Minimalism> {
 }
 
 const _minimalismCss = r'''
-.arcane-ui .au-datum{display:flex;align-items:center;gap:.625rem;font: .625rem/1.6 monospace;letter-spacing:.08em;color:var(--muted)}
+.arcane-ui .au-datum{display:flex;align-items:center;gap:.625rem;font:.625rem/1.6 var(--font-mono);letter-spacing:.08em;color:var(--muted)}
 .arcane-ui .au-datum>span:first-child,.arcane-ui .au-datum>span:last-child{flex:none;color:var(--ink)}
 .arcane-ui .au-label{text-transform:uppercase}
 .arcane-ui .au-value{text-align:end;font-variant-numeric:tabular-nums}
@@ -236,10 +249,12 @@ const _minimalismCss = r'''
 .arcane-ui .au-readable{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .arcane-ui .au-unit{position:relative}
 .arcane-ui .au-cursor{opacity:0}
-.arcane-ui .au-orbit{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.5rem;width:100%;aspect-ratio:1;container-type:inline-size;contain-intrinsic-inline-size:260px;isolation:isolate}
-.arcane-ui .au-guides{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
+.arcane-ui .au-orbit{position:relative;display:grid;align-content:center;width:100%;max-height:100%;aspect-ratio:1;container:orbit/inline-size;contain-intrinsic-inline-size:260px;isolation:isolate}
+/* A low box leaves room beside the circles. */
+.arcane-ui .au-disc{position:absolute;inset:0;margin:auto;height:100%;max-width:100%;aspect-ratio:1;container-type:inline-size;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.5rem}
+.arcane-ui .au-guides{position:absolute;inset:0;container-type:size;display:grid;place-items:center;pointer-events:none}
 .arcane-ui .au-origin{opacity:.5;line-height:1.6}
-.arcane-ui .au-ring{position:absolute;border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:50%}
+.arcane-ui .au-ring{position:absolute;inset:0;margin:auto;aspect-ratio:1;border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:50%}
 .arcane-ui .au-ring::before,.arcane-ui .au-ring::after{position:absolute;content:'+';top:50%;left:0;transform:translate(-50%,-50%);font:400 .7rem/1 var(--au-mono);color:var(--muted)}
 .arcane-ui .au-ring::after{left:100%}
 .arcane-ui .au-track[aria-hidden]{font:400 .9rem/1 var(--au-mono)}
@@ -249,9 +264,15 @@ const _minimalismCss = r'''
 /* At large text sizes the distance between rings can be less than one line.
    Let static labels size their rows, leaving decorative marks on the rings. */
 @container (max-width:11rem){
-.arcane-ui .au-orbit:not([data-orbit-started])>.au-track:not([aria-hidden]){position:static;transform:none;max-width:100%;flex:none}
+.arcane-ui .au-orbit:not([data-orbit-started]) .au-track:not([aria-hidden]){position:static;transform:none;max-width:100%;flex:none}
 @media (prefers-reduced-motion:reduce){
-.arcane-ui .au-orbit>.au-track:not([aria-hidden]){position:static;transform:none;max-width:100%;flex:none}
+.arcane-ui .au-track:not([aria-hidden]){position:static;transform:none;max-width:100%;flex:none}
+}
+}
+@container orbit (max-width:11rem){
+.arcane-ui .au-orbit:not([data-orbit-started])>.au-disc:has(>.au-track:not([aria-hidden])){position:static;margin:0;height:auto;max-width:none;aspect-ratio:auto}
+@media (prefers-reduced-motion:reduce){
+.arcane-ui .au-disc:has(>.au-track:not([aria-hidden])){position:static;margin:0;height:auto;max-width:none;aspect-ratio:auto}
 }
 }
 @media (prefers-reduced-motion:no-preference){
@@ -260,9 +281,9 @@ const _minimalismCss = r'''
 .arcane-ui .au-orbit:is(:hover,:focus-within)[data-minimalism]{--au-play:paused}
 /* Lexicon layers a centered title over the decorative orbit in a Stack.
    Hovering that layer must also hold the marks in their current positions. */
-.arcane-ui :has(+ :hover)>.au-orbit:has(>.au-track[aria-hidden]){--au-play:paused}
+.arcane-ui :has(+ :hover)>.au-orbit:has(.au-track[aria-hidden]){--au-play:paused}
 .arcane-ui .au-orbit:not([data-animate]){--au-play:paused}
-.arcane-ui .au-orbit[data-orbit-started]>.au-track{animation:au-turn var(--period) linear infinite var(--au-play)}
+.arcane-ui .au-orbit[data-orbit-started] .au-track{animation:au-turn var(--period) linear infinite var(--au-play)}
 .arcane-ui .au-datum[data-observed][data-animate]>.au-rule{animation:au-draw .7s cubic-bezier(.22,1,.36,1) both var(--au-play)}
 .arcane-ui .au-reveal[data-observed][data-animate]:not([data-revealed]):not(:focus-within){animation:au-enter var(--span) cubic-bezier(.22,1,.36,1) var(--at) both var(--au-play)}
 .arcane-ui .au-letters[data-observed] .au-unit>span{animation:au-letter var(--span) cubic-bezier(.22,1,.36,1) var(--at) both var(--au-play)}

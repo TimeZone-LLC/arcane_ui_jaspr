@@ -23,6 +23,13 @@ class _MenuState extends h.State<_Menu> {
   Timer? hold;
   bool held = false;
   bool invalidSelection = false;
+
+  /// A mouse gets each submenu beside its row, with its parents in view.
+  bool cascade = false;
+
+  /// The level that holds the focus while [cascade] shows several.
+  int reached = 0;
+  Timer? intent;
   ({int id, double x, double y})? touch;
 
   void cancelHold() {
@@ -77,13 +84,18 @@ class _MenuState extends h.State<_Menu> {
     return result;
   }
 
-  List<a.ArcaneMenuItem> get items =>
-      parents.lastOrNull?.children ?? component.menu.items;
+  List<a.ArcaneMenuItem> level(int depth) => depth == 0
+      ? component.menu.items
+      : parents.elementAtOrNull(depth - 1)?.children ?? component.menu.items;
+
+  List<a.ArcaneMenuItem> get items => level(cascade ? reached : path.length);
 
   @override
   void initState() {
     super.initState();
-    if (open) sync();
+    if (!open) return;
+    cascade = browser.cascadesMenus();
+    sync();
   }
 
   @override
@@ -101,16 +113,17 @@ class _MenuState extends h.State<_Menu> {
       detach?.call();
       detach = null;
       open = visible;
-      path.clear();
+      fold(0);
       active = null;
       origin = null;
+      cascade = browser.cascadesMenus();
       if (open) sync();
       return;
     }
     if (!open) return;
     final depth = parents.length;
-    final changedLevel = depth != path.length;
-    path.length = depth;
+    final changedLevel = cascade ? reached > depth : depth != path.length;
+    fold(depth);
     final index = active;
     final level = items;
     final lostChoice =
@@ -130,6 +143,7 @@ class _MenuState extends h.State<_Menu> {
   @override
   void dispose() {
     cancelHold();
+    intent?.cancel();
     detach?.call();
     super.dispose();
   }
@@ -165,9 +179,34 @@ class _MenuState extends h.State<_Menu> {
               : selected >= 0
               ? selected
               : entries.indexWhere((item) => item.enabled));
-      browser.focusMenu(context, target);
+      browser.focusMenu(context, target, level: reached, fromTop: !cascade);
     });
   }
+
+  /// Drops the levels below [depth].
+  void fold(int depth) {
+    intent?.cancel();
+    path.length = depth;
+    reached = math.min(reached, depth);
+  }
+
+  /// Opens the submenu under the pointer, or closes one it has left. The
+  /// pause lets the pointer cross other rows on its way into the submenu.
+  void point(a.ArcaneMenuItem item, int index, int depth) {
+    intent?.cancel();
+    final bool leads = item is a.MenuItemSubmenu && item.enabled;
+    if (leads ? leadsOn(item, depth) : path.length <= depth) return;
+    intent = Timer(const Duration(milliseconds: 150), () {
+      if (!mounted || !open || path.length < depth) return;
+      if (leads) return select(item, depth, focus: false);
+      final bool lost = reached > depth;
+      setState(() => fold(depth));
+      if (lost) sync(index: index);
+    });
+  }
+
+  bool leadsOn(a.MenuItemSubmenu item, int depth) =>
+      path.elementAtOrNull(depth) == (item.id ?? item.label);
 
   void show({bool last = false, ({double x, double y})? position}) {
     if (!component.menu.enabled) return;
@@ -177,7 +216,8 @@ class _MenuState extends h.State<_Menu> {
     origin = position;
     setState(() {
       open = true;
-      path.clear();
+      cascade = browser.cascadesMenus();
+      fold(0);
     });
     sync(last: last);
     if (!wasOpen) component.menu.onOpenChange?.call(true);
@@ -190,18 +230,19 @@ class _MenuState extends h.State<_Menu> {
     if (restore) browser.focusMenu(context, null);
     setState(() {
       open = false;
-      path.clear();
+      fold(0);
     });
     component.menu.onOpenChange?.call(false);
   }
 
   void back() {
-    if (path.isEmpty) {
+    final int depth = cascade ? reached : path.length;
+    if (depth == 0) {
       close();
       return;
     }
-    final key = path.last;
-    setState(() => path.removeLast());
+    final key = path[depth - 1];
+    setState(() => fold(depth - 1));
     sync(
       index: items.indexWhere(
         (item) => item is a.MenuItemSubmenu && (item.id ?? item.label) == key,
@@ -209,20 +250,33 @@ class _MenuState extends h.State<_Menu> {
     );
   }
 
-  void select(a.ArcaneMenuItem item) {
+  /// Goes to the next trigger of the menu bar, and on to its menu if this one
+  /// was open.
+  void turn(int step) {
+    final bool wasOpen = open;
+    close(restore: false);
+    browser.turnMenubar(context, step, open: wasOpen);
+  }
+
+  void select(a.ArcaneMenuItem item, int depth, {bool focus = true}) {
     if (!open || !item.enabled) return;
     if (item is a.MenuItemSubmenu) {
-      setState(() => path.add(item.id ?? item.label));
-      sync();
+      setState(() {
+        final int before = reached;
+        fold(depth);
+        path.add(item.id ?? item.label);
+        reached = cascade && focus ? path.length : math.min(before, depth);
+      });
+      if (focus) sync();
     } else {
       if (!component.menu.keepOpenOnAction) close();
       item.activate();
     }
   }
 
-  void keydown(web.KeyboardEvent event, int from) {
+  void keydown(web.KeyboardEvent event, int from, int depth) {
     if (event.ctrlKey || event.altKey || event.metaKey) return;
-    final entries = items;
+    final entries = level(depth);
     final rtl = (event.currentTarget as web.HTMLElement).matches(':dir(rtl)');
     final forward = rtl ? 'ArrowLeft' : 'ArrowRight';
     final reverse = rtl ? 'ArrowRight' : 'ArrowLeft';
@@ -232,7 +286,13 @@ class _MenuState extends h.State<_Menu> {
       return;
     }
     if (key == 'Escape' || key == reverse) {
-      if (key == reverse && path.isEmpty) return;
+      if (key == reverse && depth == 0) {
+        if (component.menu.inMenubar) {
+          event.preventDefault();
+          turn(-1);
+        }
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
       back();
@@ -240,11 +300,16 @@ class _MenuState extends h.State<_Menu> {
     }
     if (key == forward && from >= 0 && entries[from] is a.MenuItemSubmenu) {
       event.preventDefault();
-      select(entries[from]);
+      select(entries[from], depth);
+      return;
+    }
+    if (key == forward && component.menu.inMenubar) {
+      event.preventDefault();
+      turn(1);
       return;
     }
     final indices = [
-      if (path.isNotEmpty) -1,
+      if (!cascade && depth > 0) -1,
       for (final (i, item) in entries.indexed)
         if (item.enabled) i,
     ];
@@ -269,11 +334,19 @@ class _MenuState extends h.State<_Menu> {
     }
     if (next == null) return;
     event.preventDefault();
-    browser.focusMenu(context, next);
+    if (path.length > depth) setState(() => fold(depth));
+    browser.focusMenu(context, next, level: cascade ? depth : 0);
   }
 
-  h.Component choice(_MenuSkin? skin, int index, a.ArcaneMenuItem item) {
+  h.Component choice(
+    _MenuSkin? skin,
+    int index,
+    a.ArcaneMenuItem item,
+    int depth,
+  ) {
     const text = h.Component.text;
+    final bool shadcn =
+        component.theme.controls.buttonStyle == a.ButtonStyleId.shadcn;
     if (item is a.MenuItemSeparator) {
       return _el(
         'div',
@@ -295,6 +368,7 @@ class _MenuState extends h.State<_Menu> {
           'padding': '6px 10px',
           'font-weight': '700',
           'font-size': '.875em',
+          ...?skin?.heading,
         },
         children: [text(item.label)],
       );
@@ -317,7 +391,7 @@ class _MenuState extends h.State<_Menu> {
     final navigate = item is a.MenuItemAction ? item.onNavigate : null;
     return _el(
       uri == null ? 'button' : 'a',
-      key: h.ValueKey((path.length, index)),
+      key: h.ValueKey((depth, index)),
       attrs: {
         if (uri == null) 'type': 'button' else 'href': uri.toString(),
         if (component.field != null && item is a.MenuItemRadio) ...{
@@ -333,11 +407,17 @@ class _MenuState extends h.State<_Menu> {
           },
         },
         'aria-label': item.label,
-        'tabindex': item.enabled && active == index ? '0' : '-1',
+        'tabindex':
+            item.enabled && active == index && (!cascade || reached == depth)
+            ? '0'
+            : '-1',
         'data-menu-index': '$index',
         if (destructive) 'data-menu-destructive': '',
         if (!item.enabled) 'disabled': '',
-        if (item is a.MenuItemSubmenu) 'aria-haspopup': 'menu',
+        if (item is a.MenuItemSubmenu) ...{
+          'aria-haspopup': 'menu',
+          if (cascade) 'aria-expanded': '${leadsOn(item, depth)}',
+        },
         if (description != null) 'aria-describedby': '$id-hint-$index',
       },
       css: {
@@ -352,9 +432,10 @@ class _MenuState extends h.State<_Menu> {
           'font-weight': '600',
         },
         'width': '100%',
-        if (skin != null) ...{
+        if (skin?.row(item, checked, destructive) case final row?) ...{
           'position': 'relative',
-          ...skin.row(item, checked, destructive),
+          ...row,
+          'min-height': 'max(${_length(row['min-height'])},var(--touch,0px))',
         } else ...{
           'padding': '8px 10px',
           'border-color': 'transparent',
@@ -374,7 +455,22 @@ class _MenuState extends h.State<_Menu> {
           if (previous != target) previous?.tabIndex = -1;
           target.tabIndex = 0;
           active = index;
+          if (cascade) reached = depth;
         },
+        if (item.enabled)
+          'pointermove': (event) {
+            final target = event.currentTarget as web.HTMLElement;
+            if ((event as web.PointerEvent).pointerType == 'mouse' &&
+                !target.matches(':focus')) {
+              target.focus(web.FocusOptions(preventScroll: true));
+            }
+          },
+        if (cascade)
+          'pointerenter': (event) {
+            if ((event as web.PointerEvent).pointerType != 'touch') {
+              point(item, index, depth);
+            }
+          },
         'keydown': (event) {
           final key = event as web.KeyboardEvent;
           if (uri != null &&
@@ -386,7 +482,7 @@ class _MenuState extends h.State<_Menu> {
             if (!key.repeat) (key.currentTarget as web.HTMLElement).click();
             return;
           }
-          keydown(key, index);
+          keydown(key, index, depth);
         },
         if (uri != null)
           'click': (event) {
@@ -400,7 +496,14 @@ class _MenuState extends h.State<_Menu> {
             }
           }
         else if (item.enabled)
-          'click': (_) => backButton ? back() : select(item),
+          'click': (event) => backButton
+              ? back()
+              : select(
+                  item,
+                  depth,
+                  // A key press arrives as a click without a count.
+                  focus: !cascade || (event as web.MouseEvent).detail == 0,
+                ),
       },
       children: [
         if (skin != null && checked != null)
@@ -410,16 +513,22 @@ class _MenuState extends h.State<_Menu> {
             'span',
             attrs: {'aria-hidden': 'true'},
             children: [
-              text(
-                backButton
-                    ? '‹'
-                    : item is a.MenuItemRadio
-                    ? (checked! ? '◉' : '○')
-                    : (checked! ? '☑' : '☐'),
-              ),
+              if (backButton)
+                chevron(back: true)
+              else
+                text(
+                  item is a.MenuItemRadio
+                      ? (checked! ? '◉' : '○')
+                      : (checked! ? '☑' : '☐'),
+                ),
             ],
           ),
-        if (item.icon != null) component.host.render(item.icon!),
+        if (item.icon case final a.ArcaneGlyph icon?)
+          shadcn ||
+                  _isStudio(component.theme) ||
+                  component.theme.surfaceStyle == a.SurfaceStyle.classic
+              ? _glyph(icon, component.theme, fit: 16)
+              : component.host.render(icon),
         _el(
           'span',
           css: {'flex': '1', 'min-width': '0', 'overflow-wrap': 'anywhere'},
@@ -442,27 +551,41 @@ class _MenuState extends h.State<_Menu> {
           _el(
             'kbd',
             css: {
+              'font-family': 'var(--font-control)',
               'font-size': '.8em',
               'max-width': '42%',
               'overflow-wrap': 'anywhere',
+              ...?skin?.shortcut,
             },
             children: [text(shortcut)],
           ),
-        if (item is a.MenuItemSubmenu)
-          _el('span', attrs: {'aria-hidden': 'true'}, children: [text('›')]),
+        if (item is a.MenuItemSubmenu) chevron(),
       ],
     );
   }
+
+  h.Component chevron({bool back = false}) =>
+      switch (component.theme.controls.buttonStyle) {
+        a.ButtonStyleId.ascii => h.Component.text(back ? '‹' : '›'),
+        a.ButtonStyleId.win95 => _el(
+          'span',
+          attrs: {'aria-hidden': 'true', 'data-win95-more': back ? 'back' : ''},
+        ),
+        _ => _glyph(
+          back
+              ? a.ArcaneIcon.chevronLeft(size: a.IconSize.sm)
+              : a.ArcaneIcon.chevronRight(size: a.IconSize.sm),
+          component.theme,
+        ),
+      };
 
   @override
   h.Component build(h.BuildContext context) {
     final menu = component.menu;
     final button = menu.triggerButton(() => open ? close() : show());
-    final parent = parents.lastOrNull;
-    final entries = parent?.children ?? menu.items;
     final contextual = menu is a.ArcaneContextMenu;
-    final style = component.theme.controls?.buttonStyle;
-    final themed = style != null && component.theme.colors.roles != null;
+    final style = component.theme.controls.buttonStyle;
+    final themed = component.theme.colors.roles != null;
     final field = component.field;
     final printField = field?.printStyle == true;
     final ascii = themed && style == a.ButtonStyleId.ascii;
@@ -470,7 +593,7 @@ class _MenuState extends h.State<_Menu> {
         ? null
         : printField
         ? field!.printSkin(component.theme)
-        : _MenuSkin.forTheme(component.theme, menu);
+        : _MenuSkin.forTheme(component.theme, menu, select: field != null);
     final custom = menu.triggerLabel != null && !contextual;
     final fitTrigger = custom && menu.width == null;
     final anchored =
@@ -479,8 +602,15 @@ class _MenuState extends h.State<_Menu> {
         menu.width == null &&
         !contextual &&
         !menu.inMenubar &&
+        !ascii &&
         style != a.ButtonStyleId.minimalism &&
         style != a.ButtonStyleId.shadcn;
+    final String name =
+        menu.menuLabel ??
+        menu.triggerLabel ??
+        button.accessibleName ??
+        button.words ??
+        'menu';
     final triggerId = field?.control.id ?? button.id ?? '$id-trigger';
     final destination = button.destination;
     final attributes = {
@@ -504,6 +634,13 @@ class _MenuState extends h.State<_Menu> {
             field != null && key.key == 'F4') {
           key.preventDefault();
           show(last: field == null && key.key == 'ArrowUp');
+        } else if (menu.inMenubar &&
+            (key.key == 'ArrowRight' || key.key == 'ArrowLeft')) {
+          key.preventDefault();
+          final bool rtl = (key.currentTarget as web.HTMLElement).matches(
+            ':dir(rtl)',
+          );
+          turn((key.key == 'ArrowRight') == rtl ? -1 : 1);
         }
       },
       if (contextual && menu.enabled) ...{
@@ -544,18 +681,127 @@ class _MenuState extends h.State<_Menu> {
         },
       },
     };
-    final inline =
-        menu.inMenubar &&
-        component.theme.controls?.buttonStyle == a.ButtonStyleId.neon;
+    final wide = switch (menu.trigger) {
+      a.Card(:final fillWidth) => contextual && fillWidth,
+      _ => false,
+    };
+    h.Component panel(int depth) {
+      final parent = depth == 0 ? null : parents.elementAtOrNull(depth - 1);
+      final bool flyout = cascade && depth > 0;
+      final String panelId = flyout ? '$id-$depth' : id;
+      return _el(
+        'div',
+        key: h.ValueKey(flyout ? path[depth - 1] : ''),
+        attrs: {
+          'id': panelId,
+          'popover': 'manual',
+          'tabindex': '-1',
+          'role': field != null ? 'listbox' : 'menu',
+          'data-menu-level': '${cascade ? depth : 0}',
+          if (flyout) 'data-menu-flyout': '',
+          if (field != null) 'data-select-popup': '',
+          if (printField) 'data-print-picker': style.name,
+          if (skin != null) 'data-menu-style': style.name,
+          if (skin?.hover != null) 'data-menu-hover': '',
+          if (anchored && !flyout) 'data-menu-anchor-width': '',
+          if (fitTrigger) 'data-menu-fit-trigger': '',
+          if (skin != null && menu.inMenubar && !flyout)
+            'data-menubar-panel': '',
+          if (skin != null && contextual && !flyout) 'data-context-panel': '',
+          if (skin != null &&
+              (flyout ||
+                  !menu.inMenubar &&
+                      !contextual &&
+                      !anchored &&
+                      menu.width == null))
+            'data-menu-intrinsic': '',
+          if (parent?.label ?? menu.menuLabel case final label?)
+            'aria-label': label
+          else
+            'aria-labelledby': triggerId,
+        },
+        css: {
+          'position': 'fixed',
+          'right': 'auto',
+          'bottom': 'auto',
+          'z-index': '1000',
+          'margin': '0',
+          'overflow-y': 'auto',
+          if (skin != null) ...{
+            ...skin.panel,
+            '--menu-hover': ?skin.hover,
+            '--menu-hover-ink': ?skin.hoverInk,
+            if (component.theme.colors.roles case final roles?)
+              '--menu-danger': _color(roles.destructive),
+          } else ...{
+            'width': '260px',
+            'max-width': 'calc(100vw - 16px)',
+            'padding': '6px',
+            'border': '1px solid var(--muted)',
+            'box-shadow': '0 6px 22px rgba(0,0,0,.14)',
+            'border-radius': 'var(--radius)',
+            'background': 'var(--surface)',
+            'color': 'var(--ink)',
+          },
+          if (fitTrigger) ...{
+            'width': 'max-content',
+            'min-width': printField
+                ? 'min(max(192px, var(--menu-trigger-width, 0px)), 100vw - 16px)'
+                : 'min(var(--menu-trigger-width, 0px), 100vw - 16px)',
+            'max-width': 'calc(100vw - 16px)',
+            'overscroll-behavior': 'contain',
+          },
+          // Labels that grow when a font arrives widen the menu.
+          if (anchored && !flyout) ...{
+            'width': 'max-content',
+            'min-width':
+                'min(max(${skin?.panel['min-width'] ?? '160px'}, var(--menu-span, 0px)), '
+                '${skin?.panel['max-width'] ?? 'calc(100vw - 16px)'})',
+          },
+          if (menu.width case final width? when !flyout) ...{
+            'width': _px(width),
+            'min-width': '0',
+          },
+          ...browser.popupSize(
+            panelId,
+            fitted: !flyout && !fitTrigger && field != null,
+          ),
+        },
+        children: [
+          if (parent != null && !cascade)
+            choice(
+              skin,
+              -1,
+              a.MenuItemAction(
+                label: 'Back to ${depth > 1 ? parents[depth - 2].label : name}',
+                onSelect: back,
+              ),
+              depth,
+            ),
+          for (final (index, item) in level(depth).indexed)
+            choice(skin, index, item, depth),
+          if (parent == null && menu.footer != null)
+            _el(
+              'div',
+              attrs: {'role': 'presentation'},
+              css: {'padding': '12px'},
+              children: [component.host.render(menu.footer!)],
+            ),
+          if (cascade && path.length > depth) panel(depth + 1),
+        ],
+      );
+    }
+
     return _el(
       'div',
       css: {
-        'width': button.fullWidth
+        'width': button.fullWidth || wide
             ? '100%'
             : anchored
             ? 'auto'
+            : contextual && menu.trigger is! a.Button
+            ? 'auto'
             : 'fit-content',
-        if (inline) 'line-height': '1.6',
         'max-width': '100%',
       },
       children: [
@@ -622,100 +868,11 @@ class _MenuState extends h.State<_Menu> {
               ...attributes,
               if (menu.inMenubar)
                 'data-menubar-trigger':
-                    component.theme.controls?.buttonStyle?.name ?? '',
+                    _menuFamily(component.theme)?.name ?? '',
             },
             events: events,
           ),
-        if (open)
-          _el(
-            'div',
-            attrs: {
-              'id': id,
-              'popover': 'manual',
-              'role': field != null ? 'listbox' : 'menu',
-              if (field != null) 'data-select-popup': '',
-              if (printField) 'data-print-picker': style!.name,
-              if (skin != null) 'data-menu-style': style?.name ?? 'plain',
-              if (skin?.hover != null) 'data-menu-hover': '',
-              if (anchored) 'data-menu-anchor-width': '',
-              if (fitTrigger) 'data-menu-fit-trigger': '',
-              if (skin != null && menu.inMenubar) 'data-menubar-panel': '',
-              if (skin != null && contextual) 'data-context-panel': '',
-              if (skin != null &&
-                  !menu.inMenubar &&
-                  !contextual &&
-                  !anchored &&
-                  menu.width == null)
-                'data-menu-intrinsic': '',
-              if (parent?.label ?? menu.menuLabel case final label?)
-                'aria-label': label
-              else
-                'aria-labelledby': triggerId,
-            },
-            css: {
-              'position': 'fixed',
-              'right': 'auto',
-              'bottom': 'auto',
-              'z-index': '1000',
-              'margin': '0',
-              'overflow-y': 'auto',
-              if (skin != null) ...{
-                ...skin.panel,
-                // WebKit can skip backdrop blur on a top-layer listbox.
-                // Code below it must stay visually separate from the choices.
-                if (field != null && style == a.ButtonStyleId.neon)
-                  'background': 'var(--menu-card)',
-                '--menu-hover': ?skin.hover,
-                '--menu-hover-ink': ?skin.hoverInk,
-                if (component.theme.colors.roles case final roles?)
-                  '--menu-danger': _color(roles.destructive),
-              } else ...{
-                'width': '260px',
-                'max-width': 'calc(100vw - 16px)',
-                'padding': '6px',
-                'border': '1px solid var(--muted)',
-                'box-shadow': '0 6px 22px rgba(0,0,0,.14)',
-                'border-radius': 'var(--radius)',
-                'background': 'var(--surface)',
-                'color': 'var(--ink)',
-              },
-              if (fitTrigger) ...{
-                'width': 'max-content',
-                'min-width': printField
-                    ? 'min(max(192px, var(--menu-trigger-width, 0px)), 100vw - 16px)'
-                    : 'min(var(--menu-trigger-width, 0px), 100vw - 16px)',
-                'max-width': 'calc(100vw - 16px)',
-                'overscroll-behavior': 'contain',
-              },
-              if (menu.width case final width?) ...{
-                'width': _px(width),
-                'min-width': '0',
-              },
-            },
-            children: [
-              if (ascii) _asciiMenuRule('top'),
-              if (parent != null)
-                choice(
-                  skin,
-                  -1,
-                  a.MenuItemAction(
-                    label:
-                        'Back to ${parents.length == 1 ? button.accessibleName ?? "menu" : parents[parents.length - 2].label}',
-                    onSelect: back,
-                  ),
-                ),
-              for (final (index, item) in entries.indexed)
-                choice(skin, index, item),
-              if (parent == null && menu.footer != null)
-                _el(
-                  'div',
-                  attrs: {'role': 'presentation'},
-                  css: {'padding': '12px'},
-                  children: [component.host.render(menu.footer!)],
-                ),
-              if (ascii) _asciiMenuRule('bottom'),
-            ],
-          ),
+        if (open) panel(cascade ? 0 : path.length),
       ],
     );
   }
@@ -723,7 +880,7 @@ class _MenuState extends h.State<_Menu> {
 
 const _menubarCss = '''
 .arcane-ui [data-minimal-indicator]{
-  display:grid;place-items:center;position:absolute;left:.5rem;width:.875rem;height:.875rem
+  display:grid;place-items:center;position:absolute;inset-inline-start:.75rem;width:.875rem;height:.875rem
 }
 .arcane-ui [role=menuitemcheckbox]>[data-minimal-indicator]::after{
   content:"";box-sizing:border-box;width:36%;height:64%;
@@ -734,56 +891,108 @@ const _menubarCss = '''
   content:"";box-sizing:border-box;width:.375rem;height:.375rem;
   border:1px solid currentColor;background:currentColor;border-radius:50%
 }
-.arcane-ui button[data-nav-trigger]:not([data-nav-trigger=""]) > span[aria-hidden]{
+.arcane-ui button[data-nav-trigger]:not([data-nav-trigger=""],[data-nav-trigger=shadcn],[data-nav-trigger=studio]) > span[aria-hidden]{
   position:relative;top:-1px
 }
-.arcane-ui button[data-nav-trigger]:is([data-nav-trigger=neucomic],[data-nav-trigger=neubrutalism]) > span[aria-hidden]{
-  top:-2px
-}
+.arcane-ui button[data-nav-trigger][data-nav-trigger=neucomic] > span[aria-hidden]{top:-2px}
 .arcane-ui button[data-nav-trigger=ascii] > span[aria-hidden]{display:none!important}
 .arcane-ui button[data-nav-trigger=ascii]::after{
   content:"⌄" / "";display:inline-grid;place-items:center;position:relative;top:1px;
-  width:12px;font:12px/1 ArcaneMono
+  width:12px;font:12px/1 var(--font-art)
 }
 .arcane-ui button[data-menubar-trigger=win95]::first-letter{text-decoration:underline}
+.arcane-ui button:is([data-menubar-trigger],[data-nav-trigger]):enabled:is(:hover,[aria-expanded=true]){
+  background:var(--trigger-fill)!important;color:var(--trigger-ink)!important;
+  text-decoration:var(--trigger-line);text-underline-offset:.3em
+}
+.arcane-ui button[data-nav-trigger=neubrutalism]:enabled:is(:hover,[aria-expanded=true]){
+  border-color:var(--trigger-edge)!important
+}
 ''';
 
+/// A bare zero cannot be compared with a length.
+String _length(String? value) => value == null || value == '0' ? '0px' : value;
+
 Map<String, String> _menuTriggerStyle(MenuFace f) => {
-  'display': f.neon && !f.nav
-      ? 'inline-block'
-      : f.classic && !f.nav
-      ? 'block'
-      : 'flex',
+  // Only a block container has a first letter to underline.
+  'display': f.classic && !f.nav ? 'block' : 'flex',
+  'align-content': 'center',
   'align-items': 'center',
   'justify-content': 'center',
   'font-family': _family(f.font),
   'font-weight': '${f.weight}',
-  'font-size': '${f.size / 16}rem',
+  'font-size': _rem(f.size),
   'line-height': '${f.line / f.size}',
   'letter-spacing': _px(f.tracking),
-  'text-transform': f.bold && !f.nav ? 'uppercase' : 'none',
-  'background': f.neon && !f.nav ? 'revert' : 'transparent',
-  if (f.neon && !f.nav) ...{
-    'appearance': 'auto',
-    'color-scheme': f.theme.colors.roles?.isDark == true ? 'dark' : 'light',
-    'background-color': 'revert',
-  },
-  'color': f.nav
-      ? 'var(--muted)'
-      : f.neon
-      ? 'ButtonText'
-      : 'var(--ink)',
-  'border': f.neon && !f.nav ? 'revert' : '${_px(f.edge)} solid transparent',
-  'border-radius': f.neon && !f.nav ? 'revert' : _px(f.radius),
+  'text-transform': 'none',
+  'background': 'transparent',
+  'color': f.nav ? _color(f.navInk) : 'var(--ink)',
+  'border': '${_px(f.edge)} solid transparent',
+  'border-radius': _px(f.radius),
   'padding': f.classic && !f.nav
       ? '3px ${_px(f.padding)}'
       : '0 ${_px(f.padding)}',
   'gap': '4px',
-  'min-height': f.classic && !f.nav
-      ? 'var(--win95-command-height, ${_px(f.height)})'
-      : _px(f.height),
-  'min-width': '0',
+  'min-height': 'max(${_px(f.height)},var(--touch,0px))',
+  'min-width': 'var(--touch,0px)',
+  ..._triggerActive(f),
   '--control-rest': 'none',
+  if (f.minimal || f.shadcn) '--control-hover': 'none',
+  if (f.shadcn) '--control-pressed': _shadcnWash(5),
   '--control-lift': 'none',
   '--control-push': 'none',
 };
+
+/// A hovered or open trigger, in the colors of the menu it leads to.
+Map<String, String> _triggerActive(MenuFace f) {
+  final a.ArcaneTheme theme = f.theme;
+  final a.ThemePalette? p = theme.colors.roles;
+  // High contrast has inks and a background, without the roles of a preset.
+  if (p == null) {
+    return {
+      '--trigger-fill': _color(theme.colors.ink),
+      '--trigger-ink': _color(theme.colors.background),
+      '--trigger-edge': _color(theme.colors.ink),
+      '--trigger-line': 'none',
+    };
+  }
+  final _Paint paint = switch (theme.controls.buttonStyle) {
+    a.ButtonStyleId.arcane => (
+      fill: _color(p.accent),
+      ink: _color(p.inkOn(p.accent)),
+    ),
+    a.ButtonStyleId.win95 => (
+      fill: _color(p.primary),
+      ink: _color(p.primaryForeground),
+    ),
+    a.ButtonStyleId.ascii => (
+      fill: 'transparent',
+      ink: _color(p.secondaryForeground),
+    ),
+    a.ButtonStyleId.neon => (fill: _neonWash(p), ink: _color(p.glow)),
+    a.ButtonStyleId.neubrutalism => (
+      fill: _color(p.primary),
+      ink: _color(p.primaryForeground),
+    ),
+    a.ButtonStyleId.neucomic => (
+      fill: 'var(--comic-caption)',
+      ink: 'var(--comic-caption-ink)',
+    ),
+    a.ButtonStyleId.minimalism => (
+      fill: _color(p.foreground),
+      ink: _color(p.background),
+    ),
+    a.ButtonStyleId.shadcn ||
+    a.ButtonStyleId.knowledgeBase ||
+    a.ButtonStyleId.studio => (
+      fill: _color(p.accent),
+      ink: _color(p.accentForeground),
+    ),
+  };
+  return {
+    '--trigger-fill': paint.fill,
+    '--trigger-ink': paint.ink,
+    if (f.nav && f.brutal) '--trigger-edge': _color(f.keyInk(p.primary)),
+    '--trigger-line': f.ascii ? 'underline' : 'none',
+  };
+}

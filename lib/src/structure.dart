@@ -2,14 +2,13 @@ part of 'package:arcane_ui_jaspr/arcane_ui_jaspr.dart';
 
 h.Component _skeleton(a.ArcaneSkeleton item, a.ArcaneTheme theme) {
   final width = item.fixedWidth;
-  final style = theme.controls?.buttonStyle;
+  final style = theme.controls.buttonStyle;
   final ascii = style == a.ButtonStyleId.ascii;
-  final classic = style == a.ButtonStyleId.win95;
+  final classic = style == a.ButtonStyleId.win95 && theme.colors.roles != null;
+  final a.ComicPrint? print = a.ComicPrint.of(theme);
   final color = _color(item.surface(theme));
-  final dark = theme.colors.roles?.isDark == true;
-  final edge = dark ? '#080808' : '#000';
-  final depth = dark ? '1px' : '2px';
-  final stripe = _color(theme.colors.background);
+  final book =
+      style == a.ButtonStyleId.knowledgeBase && theme.colors.roles != null;
   final pulse = item.pulse(theme);
   final animation = pulse == null ? null : 'arcane-pulse';
   final motion = <String, String>{
@@ -42,7 +41,7 @@ h.Component _skeleton(a.ArcaneSkeleton item, a.ArcaneTheme theme) {
         ...size,
         'position': 'relative',
         'color': color,
-        'font': '16px/1 ArcaneMono,monospace',
+        'font': '16px/1 $_artFont',
         'word-break': 'break-all',
         'overflow': 'hidden',
       },
@@ -64,21 +63,23 @@ h.Component _skeleton(a.ArcaneSkeleton item, a.ArcaneTheme theme) {
       ...size,
       ...motion,
       if (classic) ...{
-        'background':
-            'repeating-conic-gradient(#c0c0c0 0 25%,#fff 0 50%) 0 0/2px 2px',
-        'box-shadow': dark
-            ? 'inset -1px -1px #8e8e8e,inset 1px 1px #1c1c1c'
-            : 'inset -1px -1px #fff,inset 1px 1px #808080',
+        'background': _dither,
+        'box-shadow': _pane,
       } else ...{
-        'background': color,
-        if (style == a.ButtonStyleId.minimalism) ...{
+        'background': print == null
+            ? color
+            : '${_halftone(print.grain, radius: 1)},$color',
+        if (book)
+          'box-shadow':
+              'inset 0 ${item.circle ? '0 0 1px' : '-1px'} ${_color(theme.colors.roles!.input)}',
+        // The gaps keep a tint so that a circle stays round at its sides.
+        if (style == a.ButtonStyleId.minimalism)
           'background-image':
-              'repeating-linear-gradient(90deg,transparent 0 6px,$stripe 6px 8px)',
-        },
+              'repeating-linear-gradient(90deg,transparent 0 6px,'
+              'color-mix(in srgb,$color 45%,${_color(theme.colors.background)}) 6px 8px)',
         if (style == a.ButtonStyleId.neubrutalism) ...{
           'box-sizing': 'border-box',
-          'border': '2px solid $edge',
-          'box-shadow': '$depth $depth $edge',
+          'border': '3px solid ${_color(theme.borderColor)}',
           'opacity': '${item.restingOpacity(theme)}',
         },
       },
@@ -93,65 +94,54 @@ h.Component _separator(
 ) {
   final vertical = item.vertical;
   final style = item.labelStyle(theme);
-  final id = theme.controls?.buttonStyle;
+  final id = theme.controls.buttonStyle;
   final terminal = id == a.ButtonStyleId.ascii;
+  final cardRule = terminal && item is a.CardRule;
   final classic = id == a.ButtonStyleId.win95;
   final palette = theme.colors.roles;
-  final dark = palette?.isDark == true;
-  final stacked =
-      style != null &&
-      (classic || id == a.ButtonStyleId.neon) &&
-      item.icon == null &&
-      item.caption!.isNotEmpty;
   final inset =
-      classic &&
-      palette != null &&
-      item.icon == null &&
-      !item.dashed &&
-      item.color == null;
-  final shade = dark ? '#1c1c1c' : '#808080';
-  final highlight = dark ? '#8e8e8e' : '#fff';
-  final comic = id == a.ButtonStyleId.neucomic;
-  final bold = comic || id == a.ButtonStyleId.neubrutalism;
+      classic && palette != null && !item.dashed && item.color == null;
+  const shade = 'var(--edge-shade)', highlight = 'var(--edge-high)';
   final ink = _color(item.ruleColor(theme));
-  final glyphRule =
-      terminal && !item.dashed && !vertical && item.thickness == 1;
-  final size = _px(item.thickness);
+  final size = _px(item.ruleWidth(theme));
   final gap = _px(item.margin ?? 0);
   final caption = item.caption;
   final icon = item.icon;
+  final ornament = item.ornament(theme);
   final name = item.semantics;
-  final line = item.dashed
+  final line = ornament > 0
+      ? 'linear-gradient(to right,$ink calc(50% - ${_px(ornament + 4)}),transparent 0 calc(50% + ${_px(ornament + 4)}),$ink 0)'
+      : item.dashed
       ? 'repeating-linear-gradient(to ${vertical ? "bottom" : "right"},$ink 0 4px,transparent 4px 8px)'
       : ink;
-  final middle =
-      !stacked && !vertical && (icon != null || (caption?.isNotEmpty ?? false));
+  final middle = !vertical && (icon != null || (caption?.isNotEmpty ?? false));
+  // A border rounds to the same whole pixels wherever the rule lands.
+  final ruled = terminal && !item.dashed;
+  final groove = vertical
+      ? 'inset 1px 0 $shade, inset 2px 0 $highlight'
+      : 'inset 0 1px $shade, inset 0 2px $highlight';
   h.Component side() => _el(
     'span',
     attrs: {'aria-hidden': 'true'},
     css: {
       'display': 'block',
       'flex': '1',
-      if (glyphRule) ...{
-        'font': '16px/1.6 ArcaneMono,monospace',
-        'color': ink,
-        'overflow': 'hidden',
-        'white-space': 'nowrap',
-        'user-select': 'none',
+      if (ruled)
+        'border-block-start': '$size solid $ink'
+      else if (inset) ...{
+        'height': '2px',
+        'box-shadow': groove,
       } else ...{
         'height': size,
         'background': line,
       },
     },
-    children: glyphRule ? [h.Component.text('─' * 400)] : null,
   );
-  // The terminal stylesheet distributes the two rules and two empty
-  // stretches equally, leaving the caption at its intrinsic width.
-  h.Component spacer() => _el('span', css: {'flex': '1'});
   return _el(
     'div',
     attrs: {
       'data-separator': item.variant.name,
+      if (ornament > 0) 'data-lozenge': '',
       if (item.decorative)
         'role': 'none'
       else ...{
@@ -162,16 +152,26 @@ h.Component _separator(
     },
     css: {
       'flex': 'none',
-      'margin': vertical ? '0 $gap' : '$gap 0',
-      if (inset) ...{
-        'background': 'transparent',
-        'box-shadow': vertical
-            ? 'inset 1px 0 $shade, inset 2px 0 $highlight'
-            : 'inset 0 1px $shade, inset 0 2px $highlight',
-      } else if (!middle)
-        'background': line,
+      'margin': vertical
+          ? '0 $gap'
+          : cardRule
+          ? '0 ${_px(.5 - _cellWidth / 2)}'
+          : '$gap 0',
+      if (ornament > 0) ...{
+        'position': 'relative',
+        'color': ink,
+        '--lozenge': _px(ornament),
+      },
+      if (!middle)
+        if (ruled)
+          (vertical ? 'border-inline-start' : 'border-block-start'):
+              '$size solid $ink'
+        else if (inset)
+          'box-shadow': groove
+        else
+          'background': line,
       if (vertical) ...{
-        'width': inset ? '2px' : size,
+        if (!ruled) 'width': inset ? '2px' : size,
         if (item.height != null)
           'height': _px(item.height!)
         else ...{
@@ -179,38 +179,21 @@ h.Component _separator(
           'min-height': '20px',
         },
       } else ...{
-        'width': '100%',
-        if (stacked) ...{
-          'font-family': _family(theme.font),
-          'font-size': '16px',
-          'line-height': '1.6',
-          'text-align': 'start',
-          'color': _color(palette?.foreground ?? theme.colors.ink),
-        },
-        if (!middle)
-          'height': inset ? '2px' : size
-        else ...{
+        if (!cardRule) 'width': '100%',
+        if (!middle) ...{
+          if (!ruled) 'height': inset ? '2px' : size,
+        } else ...{
           'display': 'flex',
           'align-items': 'center',
-          'gap': style == null
-              ? '8px'
-              : terminal
-              ? '0'
-              : '16px',
-          if (bold && style != null) 'background': comic ? '#171717' : '#000',
+          'gap': _px(item.labelGap(theme)),
           'text-align': 'center',
           'color': _color(theme.colors.muted),
         },
       },
     },
     children: [
-      if (stacked) ...[
+      if (middle) ...[
         side(),
-        _el('span', children: [h.Component.text(caption!)]),
-        side(),
-      ] else if (middle) ...[
-        side(),
-        if (terminal && style != null) spacer(),
         if (icon != null) host.render(icon),
         if (caption != null && caption.isNotEmpty)
           _el(
@@ -218,12 +201,10 @@ h.Component _separator(
             css: {
               'max-width': '60%',
               if (style != null) ..._textStyle(style),
-              if (terminal) 'color': ink,
-              if (bold && style != null) 'text-transform': 'uppercase',
+              if (classic) 'line-height': '1.25rem',
             },
             children: [h.Component.text(caption)],
           ),
-        if (terminal && style != null) spacer(),
         side(),
       ],
     ],

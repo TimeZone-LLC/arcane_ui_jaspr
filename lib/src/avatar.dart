@@ -1,13 +1,26 @@
 part of 'package:arcane_ui_jaspr/arcane_ui_jaspr.dart';
 
+/// Old-style figures are too small to count with in a badge.
+Map<String, String> _figures(a.ArcaneTheme theme) => {
+  if (theme.controls.buttonStyle == a.ButtonStyleId.knowledgeBase)
+    'font-variant-numeric': 'lining-nums',
+};
+
 h.Component _avatarBadge(
   a.ArcaneAvatarBadge badge,
   a.ArcaneTheme theme, {
-  bool attached = false,
+  double? inset,
 }) {
+  final bool attached = inset != null;
   final position = badge.position;
   final content = badge.content;
-  final size = badge.size;
+  final bool classic = _grouped(theme);
+  final int size = !classic
+      ? badge.size
+      : content == null
+      ? 8
+      : 16;
+  final ({int fill, int ink, int edge, double stroke}) look = badge.look(theme);
   return _motionElement(
     'span',
     animation: badge.pulse && !theme.reducedMotion ? 'arcane-pulse' : null,
@@ -23,8 +36,11 @@ h.Component _avatarBadge(
     css: {
       if (attached) ...{
         'position': 'absolute',
-        if (position.top) 'top': '-2px' else 'bottom': '-2px',
-        if (position.left) 'left': '-2px' else 'right': '-2px',
+        position.top ? 'top' : 'bottom': _px(inset),
+        // Ascii initials fill the width of their square, not its height.
+        position.left ? 'left' : 'right': _px(
+          theme.controls.buttonStyle == a.ButtonStyleId.ascii ? -2 : inset,
+        ),
       },
       'display': 'inline-flex',
       'align-self': 'center',
@@ -32,47 +48,24 @@ h.Component _avatarBadge(
       'justify-content': 'center',
       'min-width': _px(size),
       'height': _px(size),
-      'font-size': _px(math.max(1, size - 6)),
+      'font-size': _px(classic ? 14 : math.max(1, size - 6)),
       'font-weight': '700',
+      ..._figures(theme),
       'line-height': '1',
       'white-space': 'nowrap',
       if (content != null) 'padding': '0 3px',
-      'color': _color(badge.ink(theme.colors)),
-      'background': _color(badge.fill(theme.colors)),
-      'border': '${_px(math.min(2, size / 6))} solid var(--surface)',
-      'border-radius': _px(size / 2),
+      'color': _color(look.ink),
+      'background': _color(look.fill),
+      if (classic)
+        'outline': '1px solid ${_color(look.edge)}'
+      else ...{
+        'border': '${_px(look.stroke)} solid ${_color(look.edge)}',
+        'border-radius': _px(size / 2),
+      },
     },
     children: [if (content != null) h.Component.text(content)],
   );
 }
-
-h.Component _initialsGroup(a.ArcaneAvatarGroup group, a.ArcaneTheme theme) =>
-    _el(
-      'div',
-      attrs: {'role': 'region', 'aria-label': 'Avatar group'},
-      css: {
-        'display': 'flex',
-        'flex-direction': group.reverse ? 'row-reverse' : 'row',
-        'width': 'max-content',
-        'max-width': '100%',
-        'overflow-x': 'auto',
-      },
-      children: [
-        for (final (i, avatar) in group.avatars.indexed)
-          _el(
-            'div',
-            css: {
-              'flex': 'none',
-              'z-index': '${group.avatars.length - i}',
-              if (i > 0)
-                (group.reverse ? 'margin-right' : 'margin-left'): _px(
-                  -group.overlap.toDouble(),
-                ),
-            },
-            children: [_avatar(avatar, theme)],
-          ),
-      ],
-    );
 
 h.Component _avatar(a.ArcaneAvatar avatar, a.ArcaneTheme theme) {
   final action = avatar.onTap;
@@ -82,30 +75,6 @@ h.Component _avatar(a.ArcaneAvatar avatar, a.ArcaneTheme theme) {
       ? avatar.imageUrl?.trim()
       : 'data:image/png;base64,${base64Encode(bytes)}';
   final style = a.AvatarFace(avatar, theme);
-  if (style.intrinsic) {
-    return _el(
-      'span',
-      attrs: {
-        'data-avatar': avatar.shape.name,
-        'role': 'img',
-        'aria-label': avatar.semantics,
-      },
-      css: {
-        'display': 'block',
-        'width': 'max-content',
-        'overflow': 'hidden',
-        'border-radius': '50%',
-        'background': _color(style.fill),
-        'border': '${_px(style.borderWidth)} solid ${_color(style.border)}',
-        'color': _color(style.ink),
-        'font-size': _px(style.fontSize),
-        'font-weight': '${style.weight}',
-        'letter-spacing': 'normal',
-        'line-height': '1.6',
-      },
-      children: [h.Component.text(avatar.fallback)],
-    );
-  }
   // A single painted edge keeps the ink and paper on the same curve.
   // Photos and status badges still need the overlaid frame.
   final framedInitials =
@@ -151,16 +120,23 @@ h.Component _avatar(a.ArcaneAvatar avatar, a.ArcaneTheme theme) {
             'box-sizing': 'border-box',
             'border': '${_px(style.borderWidth)} solid ${_color(style.border)}',
           },
+          if (style.comic) 'font-family': 'var(--font-control)',
           'background': _color(style.fill),
           'color': _color(style.ink),
           'border-radius': radius,
           'font-size': _px(style.fontSize),
           'font-weight': '${style.weight}',
-          if (style.bold) 'letter-spacing': '.04em',
+          ..._figures(theme),
+          if (style.bold && !style.comic) ...{
+            'letter-spacing': '.04em',
+            'font-family': _family(theme.typefaces.controlOrSans),
+          },
           if (style.shadow > 0)
-            'box-shadow':
-                '${_px(style.shadow)} ${_px(style.shadow)} ${_color(style.border)}',
-          if (style.ascii) 'font-family': 'ArcaneMono, monospace',
+            'box-shadow': _slab(style.shadowInk, style.shadow),
+          if (style.ascii)
+            'font-family': _artFont
+          else if (style.minimal)
+            'font-family': _family(style.font),
           'line-height': '${style.lineHeight}',
         },
         children: [
@@ -197,14 +173,14 @@ h.Component _avatar(a.ArcaneAvatar avatar, a.ArcaneTheme theme) {
                 'inset': '0',
                 'border-radius': 'inherit',
                 if (style.classic && avatar.borderColor == null)
-                  'box-shadow':
-                      'inset -1px -1px ${_color(style.shade)}, inset 1px 1px ${_color(style.highlight)}'
+                  'box-shadow': _pane
                 else if (style.borderWidth > 0)
                   'border':
                       '${_px(style.borderWidth)} solid ${_color(style.border)}',
               },
             ),
-          if (badge != null) _avatarBadge(badge, theme, attached: true),
+          if (badge != null)
+            _avatarBadge(badge, theme, inset: style.badgeInset(badge)),
         ],
       ),
     ],
