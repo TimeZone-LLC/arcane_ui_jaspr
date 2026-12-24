@@ -293,8 +293,8 @@ h.Component _styledImage(
   classes: host.boxes.use(image.styles),
   events: onLoad == null ? null : {'load': onLoad},
   attributes: {
-    'width': _count(image.width),
-    'height': _count(image.height),
+    if (image.width case final double width) 'width': _count(width),
+    if (image.height case final double height) 'height': _count(height),
     'alt': image.alt,
     if (image.lazy) 'loading': 'lazy',
     if (image.urgent) 'fetchpriority': 'high',

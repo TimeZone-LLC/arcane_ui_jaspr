@@ -276,6 +276,7 @@ void main() {
             urgent: true,
           ),
           const StyledDrawing(['M0 0h9', 'M1 1v9'], size: 20, stroke: 1.5),
+          const StyledImage('/d.png', alt: 'Shelf'),
         ],
       ),
     );
@@ -316,6 +317,7 @@ void main() {
         'aria-hidden': 'true',
         'focusable': 'false',
       },
+      {'alt': 'Shelf', 'src': '/d.png'},
     ]);
     expect(page.querySelectorAll('svg path'), hasLength(2));
   });
