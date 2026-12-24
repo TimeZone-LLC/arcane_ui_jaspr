@@ -47,9 +47,9 @@ class PageSteps {
     ];
     // After a reload the page is where it was, and a new one at its name.
     final double place = known == null ? 0 : _places[known] ?? 0;
-    final int run = _asked;
+    final int run = _scrolls;
     afterBuild(() {
-      if (run != _asked) return;
+      if (run != _scrolls) return;
       if (place > 0) {
         _scrollTo(place);
       } else if (address.fragment.isNotEmpty) {
@@ -96,7 +96,6 @@ class PageSteps {
     final Uri next = addressOf(link);
     _places[_step] = web.window.scrollY;
     if (_samePage(next)) {
-      _asked++;
       _enter(href);
       _arrive(smooth: routes.smooth);
       return true;
@@ -111,7 +110,8 @@ class PageSteps {
       other.path == address.path && other.query == address.query;
 
   /// Has the app draw the page at [next]. Of several pages that take a while
-  /// only the last one still counts. Returns false for a no at once.
+  /// only the last one still counts. A step on the page before it does not stop
+  /// it, for the app draws it all the same. Returns false for a no at once.
   bool _ask(Uri next, VoidCallback onDrawn, VoidCallback onRefused) {
     final int run = ++_asked;
     final FutureOr<bool> answer = routes.open(next);
@@ -158,11 +158,6 @@ class PageSteps {
     final String step =
         _keyOf((event as web.PopStateEvent).state) ?? _newStep();
     final Uri next = addressOf(web.window.location);
-    void enter() {
-      _step = step;
-      address = next;
-    }
-
     void restore() {
       if (_places[step] case final double place) {
         _scrollTo(place);
@@ -174,14 +169,17 @@ class PageSteps {
     }
 
     if (_samePage(next)) {
-      _asked++;
-      enter();
+      _step = step;
+      address = next;
       restore();
       return;
     }
-    void reload() => web.window.location.reload();
+    final web.Location location = web.window.location;
+    final String href = location.href;
+    void reload() =>
+        href == location.href ? location.reload() : location.assign(href);
     final bool taken = _ask(next, () {
-      enter();
+      _enter(href);
       afterBuild(() {
         restore();
         _focusPage();

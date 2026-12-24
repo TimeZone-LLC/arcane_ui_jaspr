@@ -341,17 +341,69 @@ void main() {
     expect(_page, 'Page /about');
   });
 
-  testClient('a link to a place on this page wins over a page that waits', (
+  testClient('a page that waits still comes after a step on this page', (
     tester,
   ) async {
-    final Completer<bool> answer = Completer<bool>();
-    await _pump(tester, _Site((_, _) => answer.future));
+    late Completer<bool> answer;
+    late VoidCallback show;
+    await _pump(
+      tester,
+      _Site((_, shows) {
+        show = shows;
+        answer = Completer<bool>();
+        return answer.future;
+      }),
+    );
+    Future<void> arrive() async {
+      show();
+      answer.complete(true);
+      await pumpEventQueue();
+    }
+
     _click('games');
     _click('low');
-    answer.complete(true);
-    await pumpEventQueue();
     expect((_path, web.window.location.hash), ('/', '#low'));
     expect(_top('low'), 60);
+    await arrive();
+    expect((_path, web.window.location.hash), ('/games', ''));
+    expect((_page, _y), ('Page /games', 0));
+
+    await _back();
+    await arrive();
+    expect((_path, web.window.location.hash), ('/', '#low'));
+    _click('games');
+    await _back();
+    expect((_path, web.window.location.hash), ('/', ''));
+    await arrive();
+    expect((_path, _page), ('/games', 'Page /games'));
+  });
+
+  testClient('a page that waits after a step back comes at its address', (
+    tester,
+  ) async {
+    late Completer<bool> answer;
+    late VoidCallback show;
+    await _pump(
+      tester,
+      _Site((_, shows) {
+        show = shows;
+        answer = Completer<bool>();
+        return answer.future;
+      }),
+    );
+    _click('games');
+    show();
+    answer.complete(true);
+    await pumpEventQueue();
+    await _back();
+    expect((_path, _page), ('/', 'Page /games'));
+    _click('spot');
+    expect((_path, web.window.location.hash), ('/games', '#spot'));
+    show();
+    answer.complete(true);
+    await pumpEventQueue();
+    expect((_path, web.window.location.hash), ('/', ''));
+    expect(_page, 'Page /');
   });
 
   testClient('a place on this page asks for no page', (tester) async {
