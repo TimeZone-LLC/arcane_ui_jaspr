@@ -9,6 +9,7 @@ import 'package:arcane_ui_jaspr/arcane_ui_jaspr.dart';
 import 'package:jaspr_test/client_test.dart';
 import 'package:web/web.dart' as web;
 
+import 'support/live_page.dart' show markless;
 import 'support/skins.dart';
 
 final List<Skin> _light = [
@@ -148,29 +149,6 @@ void _window(int width, int height) {
     frame.style.removeProperty('width');
     frame.style.removeProperty('height');
   });
-}
-
-/// Whether a rule of the page takes the clear mark of the browser off [input].
-bool _markless(web.Element input) {
-  const String mark = '::-webkit-search-cancel-button';
-  final web.StyleSheetList sheets = web.document.styleSheets;
-  bool hidden = false;
-  for (int i = 0; i < sheets.length; i++) {
-    final web.CSSRuleList rules = sheets.item(i)!.cssRules;
-    for (int j = 0; j < rules.length; j++) {
-      final web.CSSRule rule = rules.item(j)!;
-      if (!rule.isA<web.CSSStyleRule>()) continue;
-      final web.CSSStyleRule style = rule as web.CSSStyleRule;
-      if ((style.style as web.CSSStyleDeclaration).getPropertyValue(
-            'display',
-          ) !=
-          'none')
-        continue;
-      if (!style.selectorText.contains(mark)) continue;
-      hidden |= input.matches(style.selectorText.replaceAll(mark, ''));
-    }
-  }
-  return hidden;
 }
 
 /// Holds the value that a clear button empties.
@@ -718,7 +696,7 @@ void main() {
             8,
           ),
         );
-        expect(_markless(input), isTrue);
+        expect(markless(input), isTrue);
       });
     });
   }

@@ -53,6 +53,7 @@ void main() {
     expect(window.address, Uri.parse('/games?sort=new'));
     expect((window.width, window.height), (0, 0));
     expect(window.hovers, isFalse);
+    expect(window.hasFocus, isFalse);
     expect(window.showsFocus, isFalse);
     expect(window.scrollOf('box'), isNull);
     expect(window.areaOf('box'), isNull);

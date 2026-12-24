@@ -288,10 +288,10 @@ void main() {
     expect(hovers, [true, false, true]);
   });
 
-  testClient('a press elsewhere on the page is told', (tester) async {
+  testClient('a tap elsewhere on the page is told after it', (tester) async {
     final List<String> notes = [];
     late void Function(VoidCallback) change;
-    bool open = true;
+    bool open = true, shown = true;
     tester.pumpComponent(
       StyledApp(
         child: Live(
@@ -300,10 +300,16 @@ void main() {
               StyledBox(
                 id: 'menu',
                 onTapOutside: open ? () => notes.add('menu') : null,
-                children: const [StyledBox(id: 'item')],
+                children: [
+                  if (shown)
+                    StyledBox(
+                      id: 'item',
+                      onTap: () => change(() => shown = false),
+                    ),
+                ],
               ),
               StyledBox(id: 'tip', onTapOutside: () => notes.add('tip')),
-              const StyledBox(id: 'other'),
+              StyledBox(id: 'other', onTap: () => notes.add('other')),
             ],
           ),
           (set) => change = set,
@@ -312,20 +318,20 @@ void main() {
     );
     await pumpEventQueue();
     final web.HTMLElement menu = one('menu');
-    one('other').addEventListener(
-      'pointerdown',
-      ((web.Event event) => event.stopPropagation()).toJS,
-    );
-    _point('item', 'pointerdown', 0, 0);
-    expect(notes, ['tip']);
-    notes.clear();
     _point('other', 'pointerdown', 0, 0);
-    expect(notes, ['menu', 'tip']);
+    _point('other', 'pointerup', 0, 0);
+    expect(notes, isEmpty);
+    click('other');
+    expect(notes, ['other', 'menu', 'tip']);
+    notes.clear();
+    // The box in the menu is gone when its tap has run.
+    click('item');
+    expect(notes, ['tip']);
     notes.clear();
     change(() => open = false);
     await pumpEventQueue();
     expect(one('menu'), menu);
-    _point('other', 'pointerdown', 0, 0);
-    expect(notes, ['tip']);
+    click('other');
+    expect(notes, ['other', 'tip']);
   });
 }

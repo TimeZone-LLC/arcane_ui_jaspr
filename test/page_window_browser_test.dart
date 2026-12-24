@@ -204,6 +204,16 @@ void main() {
     expect(window.showsFocus, isFalse);
   });
 
+  testClient('the page tells whether anything has the focus', (tester) async {
+    final PageWindow window = showPage(tester, [_button('one')]);
+    await frames();
+    expect(window.hasFocus, isFalse);
+    window.focus('one');
+    expect(window.hasFocus, isTrue);
+    one('one').blur();
+    expect(window.hasFocus, isFalse);
+  });
+
   testClient('the focus moves among the controls of some boxes', (
     tester,
   ) async {

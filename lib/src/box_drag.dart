@@ -52,19 +52,20 @@ web.Element? _dragged;
 
 bool _watches = false;
 
-/// Hears each press and click before any box does.
+/// Hears each press before any box does, and each click before and after.
 void _watchPage() {
   if (_watches) return;
   _watches = true;
-  listen(web.document, 'pointerdown', (event) {
-    _dragged = null;
-    final web.Node? target = event.target as web.Node?;
+  listen(web.document, 'pointerdown', (_) => _dragged = null, capture: true);
+  listen(web.document, 'click', (event) {
+    // The way of the event, as a tap may have taken its target off the page.
+    final List<web.EventTarget> way = event.composedPath().toDart;
     final web.NodeList boxes = web.document.querySelectorAll('[data-outside]');
     for (int i = 0; i < boxes.length; i++) {
       final web.Element box = boxes.item(i)! as web.Element;
-      if (!box.contains(target)) box.dispatchEvent(web.Event('outside'));
+      if (!way.contains(box)) box.dispatchEvent(web.Event('outside'));
     }
-  }, capture: true);
+  });
   listen(web.document, 'click', (event) {
     final web.Element? box = _dragged;
     // A click from the keyboard has no count.

@@ -33,6 +33,8 @@ class HostWindow implements PageWindow, PageScroll {
   @override
   bool get hovers => false;
   @override
+  bool get hasFocus => false;
+  @override
   bool get showsFocus => false;
   @override
   PageScroll get scroll => this;

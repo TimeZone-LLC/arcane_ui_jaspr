@@ -118,3 +118,26 @@ class _LiveState extends State<Live> {
   @override
   Widget build(BuildContext context) => widget.build();
 }
+
+/// Whether a rule of the page takes the clear mark of the browser off [input].
+bool markless(web.Element input) {
+  const String mark = '::-webkit-search-cancel-button';
+  final web.StyleSheetList sheets = web.document.styleSheets;
+  bool hidden = false;
+  for (int i = 0; i < sheets.length; i++) {
+    final web.CSSRuleList rules = sheets.item(i)!.cssRules;
+    for (int j = 0; j < rules.length; j++) {
+      final web.CSSRule rule = rules.item(j)!;
+      if (!rule.isA<web.CSSStyleRule>()) continue;
+      final web.CSSStyleRule style = rule as web.CSSStyleRule;
+      if ((style.style as web.CSSStyleDeclaration).getPropertyValue(
+            'display',
+          ) !=
+          'none')
+        continue;
+      if (!style.selectorText.contains(mark)) continue;
+      hidden |= input.matches(style.selectorText.replaceAll(mark, ''));
+    }
+  }
+  return hidden;
+}

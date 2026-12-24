@@ -46,7 +46,7 @@ const List<String> _bareFieldRules = [
   ':where(input[type=number])$_bareBox{appearance:textfield}',
   '$_bareBox::-webkit-inner-spin-button{display:none}',
   '$_bareBox::-webkit-search-decoration{display:none}',
-  '$_bareBox::-webkit-search-cancel-button{display:none}',
+  '$_bareBox:not([data-clears])::-webkit-search-cancel-button{display:none}',
 ];
 
 /// What a property holds until a rule sets it.

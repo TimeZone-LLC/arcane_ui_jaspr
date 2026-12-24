@@ -86,6 +86,7 @@ class _StyledFieldState extends h.State<_StyledField> {
         if (field.autofocus) 'autofocus': '',
         if (field.required) 'required': '',
         if (field.readOnly) 'readonly': '',
+        if (field.clearable) 'data-clears': '',
         if (field.disabled) 'disabled': '',
         if (field.tabIndex case final int index) 'tabindex': '$index',
         // The field of a combobox only offers its choices. It does not fill

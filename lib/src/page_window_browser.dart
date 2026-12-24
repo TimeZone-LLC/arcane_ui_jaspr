@@ -98,6 +98,14 @@ class HostWindow implements PageWindow {
   }
 
   @override
+  bool get hasFocus {
+    final web.Element? active = web.document.activeElement;
+    return active != null &&
+        active != web.document.body &&
+        active != web.document.documentElement;
+  }
+
+  @override
   bool get showsFocus =>
       web.document.activeElement?.matches(':focus-visible') ?? false;
 

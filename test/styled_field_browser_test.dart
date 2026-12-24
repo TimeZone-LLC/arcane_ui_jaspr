@@ -157,6 +157,27 @@ void main() {
     );
   });
 
+  testClient('only a clearable search field keeps the button that empties it', (
+    tester,
+  ) async {
+    await _show(
+      tester,
+      () => const StyledBox(
+        children: [
+          StyledField(id: 'plain', type: TextInputType.search, value: 'a'),
+          StyledField(
+            id: 'field',
+            type: TextInputType.search,
+            value: 'a',
+            clearable: true,
+          ),
+        ],
+      ),
+    );
+    expect(markless(one('plain')), isTrue);
+    expect(markless(one('field')), isFalse);
+  });
+
   testClient('a field without a text keeps what the reader types', (
     tester,
   ) async {
