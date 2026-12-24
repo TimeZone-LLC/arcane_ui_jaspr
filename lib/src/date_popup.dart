@@ -64,7 +64,7 @@ class _DatePopupState extends h.State<_DatePopup> {
     final field = face.field;
     final id = panel.id ?? fallback;
     final scope = a.ArcaneFieldScope.forControl(
-      _context(context, host),
+      host.contextAt(context),
       trigger,
     );
     return _el(

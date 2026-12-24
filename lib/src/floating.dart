@@ -120,7 +120,7 @@ class _FloatingState extends h.State<_Floating> {
             component.theme,
             component.host,
             location: action?.location,
-            formContext: _context(context, component.host),
+            formContext: component.host.contextAt(context),
             attributes: {...?action?.attributes, ...attrs},
             disabled: component.disabled,
             row: action != null && button.fullWidth && button.label != null,

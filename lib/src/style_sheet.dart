@@ -319,7 +319,7 @@ class _ThemeRoot extends h.StatefulComponent {
 
 class _ThemeRootState extends h.State<_ThemeRoot> {
   late final bool nested =
-      h.InheritedModel.inheritFrom<_Scope>(context, aspect: a.Theme)?.value
+      h.InheritedModel.inheritFrom<HostScope>(context, aspect: a.Theme)?.value
           is a.Theme;
   late final _Styles? shared = context
       .dependOnInheritedComponentOfExactType<_StyleScope>()

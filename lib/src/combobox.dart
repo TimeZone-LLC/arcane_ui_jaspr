@@ -101,7 +101,7 @@ class _ComboboxState extends h.State<_Combobox> {
     final face = trigger.face!;
     final host = component.host;
     final scope = a.ArcaneFieldScope.forControl(
-      _context(context, host),
+      host.contextAt(context),
       trigger,
     );
     return _el(

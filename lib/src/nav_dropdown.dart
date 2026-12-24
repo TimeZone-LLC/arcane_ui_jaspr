@@ -115,7 +115,7 @@ class _NavDropdownState extends h.State<_NavDropdown> {
           }),
           component.theme,
           component.host,
-          formContext: _context(context, component.host),
+          formContext: component.host.contextAt(context),
           attributes: {
             if (!quiet)
               'data-nav-trigger': _menuFamily(component.theme)?.name ?? '',
@@ -161,7 +161,7 @@ class _NavDropdownState extends h.State<_NavDropdown> {
             events: {
               'focusin': (_) => transient = false,
               'click': (event) {
-                if (_plainClick(event as web.MouseEvent) &&
+                if (plainClick(event as web.MouseEvent) &&
                     (event.target as web.Element).closest('a[href]') != null) {
                   close(restore: false);
                 }

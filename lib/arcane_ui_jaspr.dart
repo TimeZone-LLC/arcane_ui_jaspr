@@ -25,9 +25,12 @@ import 'package:arcane_ui/toggle_face.dart';
 import 'package:jaspr/jaspr.dart' as h;
 import 'package:jaspr/dom.dart' as dom;
 import 'package:universal_web/web.dart' as web;
+import 'package:arcane_ui_jaspr/src/host.dart';
 import 'package:arcane_ui_jaspr/src/stub.dart'
     if (dart.library.js_interop) 'package:arcane_ui_jaspr/src/browser.dart'
     as browser;
+
+export 'package:arcane_ui_jaspr/src/host.dart' show webServices, webSlots;
 
 part 'src/fonts.dart';
 part 'src/style_sheet.dart';
@@ -93,9 +96,6 @@ part 'src/otp.dart';
 part 'src/nav_dropdown.dart';
 part 'src/toast.dart';
 
-a.SlotRegistry<h.Component> webSlots() => a.SlotRegistry<h.Component>();
-a.PlatformServices webServices() => browser.services();
-
 class ArcaneApp extends h.StatefulComponent {
   final a.Widget child;
   final a.PlatformServices? services;
@@ -115,32 +115,30 @@ class ArcaneApp extends h.StatefulComponent {
   h.State<ArcaneApp> createState() => _AppState();
 }
 
-class _AppState extends h.State<ArcaneApp> {
+class _AppState extends HostState<ArcaneApp> {
   @override
   void initState() {
-    super.initState();
     if (h.kIsWeb) context.binding.addPostFrameCallback(styles.settle);
-    browser.preserveInputs(context);
+    super.initState();
   }
 
   int _groups = 0;
-  late final history = browser.history();
   late final services = component.services ?? webServices();
   late final _Styles styles = _Styles(
     _Families.of(context),
     counting: h.kIsWeb,
   );
   @override
-  h.Component build(h.BuildContext context) => _StyleScope(
-    styles,
-    child: _Viewport(
-      _Host(
-        services,
-        component.slots,
-        component.carouselTrackClasses,
-        () => 'arcane-group-${_groups++}',
-      ).render(a.Routes(history: history, child: component.child)),
+  h.Component build(h.BuildContext context) => mount(
+    _Host(
+      services,
+      component.slots,
+      boxes,
+      component.carouselTrackClasses,
+      () => 'arcane-group-${_groups++}',
     ),
+    component.child,
+    (app) => _StyleScope(styles, child: _Viewport(app)),
   );
 
   @override
@@ -161,8 +159,7 @@ class _Viewport extends h.StatefulComponent {
 
 class _ViewportState extends h.State<_Viewport> {
   double top = 0, bottom = 0;
-  a.VoidCallback? stop, stopAppearance, stopPresses;
-  a.SystemAppearance appearance = a.defaultAppearance;
+  a.VoidCallback? stop, stopPresses;
 
   @override
   void initState() {
@@ -170,10 +167,6 @@ class _ViewportState extends h.State<_Viewport> {
     context.binding.addPostFrameCallback(() {
       if (!mounted) return;
       stopPresses = browser.watchPresses();
-      stopAppearance = browser.watchAppearance((value) {
-        if (!mounted || value == appearance) return;
-        setState(() => appearance = value);
-      });
       stop = browser.watchViewport((above, below) {
         if (!mounted || (above == top && below == bottom)) return;
         setState(() {
@@ -185,27 +178,15 @@ class _ViewportState extends h.State<_Viewport> {
   }
 
   @override
-  h.Component build(h.BuildContext context) => _Appearance(
-    appearance,
-    child: _ViewInsets(top, bottom, child: component.child),
-  );
+  h.Component build(h.BuildContext context) =>
+      _ViewInsets(top, bottom, child: component.child);
 
   @override
   void dispose() {
     stop?.call();
-    stopAppearance?.call();
     stopPresses?.call();
     super.dispose();
   }
-}
-
-class _Appearance extends h.InheritedComponent {
-  final a.SystemAppearance value;
-  const _Appearance(this.value, {required super.child});
-
-  @override
-  bool updateShouldNotify(_Appearance oldComponent) =>
-      value != oldComponent.value;
 }
 
 class _ViewInsets extends h.InheritedComponent {
@@ -220,69 +201,20 @@ class _ViewInsets extends h.InheritedComponent {
       top != oldComponent.top || bottom != oldComponent.bottom;
 }
 
-class _Scope extends h.InheritedModel<Type> {
-  final a.InheritedWidget value;
-  const _Scope(this.value, {required super.child});
-  @override
-  bool isSupportedAspect(Object aspect) => aspect == value.runtimeType;
-  @override
-  bool updateShouldNotify(_Scope oldComponent) =>
-      value.runtimeType != oldComponent.value.runtimeType ||
-      value.updateShouldNotify(oldComponent.value);
-  @override
-  bool updateShouldNotifyDependent(
-    _Scope oldComponent,
-    Set<Type> dependencies,
-  ) =>
-      dependencies.contains(value.runtimeType) &&
-      updateShouldNotify(oldComponent);
-}
-
-a.BuildContext _context(h.BuildContext c, _Host host) => a.BuildContext(
-  (type) {
-    final scope = h.InheritedModel.inheritFrom<_Scope>(c, aspect: type);
-    return scope?.value.runtimeType == type ? scope?.value : null;
-  },
-  reveal: () => browser.reveal(c),
-  isServer: !h.kIsWeb,
-  readAppearance: () =>
-      c.dependOnInheritedComponentOfExactType<_Appearance>()?.value ??
-      a.defaultAppearance,
-  services: host.services,
-  confirm: browser.confirm,
-  notify: browser.notify,
-);
-
-class _Host {
-  final a.PlatformServices services;
-  final a.SlotRegistry<h.Component>? slots;
+class _Host extends Host {
   final String Function() groupName;
   final Map<String, String> carouselTrackClasses;
-  _Host(this.services, this.slots, this.carouselTrackClasses, this.groupName);
-
-  // One node per widget object, so an unchanged child keeps what it built.
-  final Expando<_Node> _nodes = Expando<_Node>();
-  h.Component render(a.Widget node) => _nodes[node] ??= _Node(
-    this,
-    node,
-    key: node.key == null ? null : h.ValueKey(node.key),
+  _Host(
+    super.services,
+    super.slots,
+    super.boxes,
+    this.carouselTrackClasses,
+    this.groupName,
   );
-}
-
-class _Node extends h.StatelessComponent {
-  final _Host host;
-  final a.Widget node;
-  const _Node(this.host, this.node, {super.key});
-
-  // Jaspr matches siblings by type, and one adapter type would match them all.
-  @override
-  Type get runtimeType => node.runtimeType;
 
   @override
-  h.Component build(h.BuildContext context) {
-    final w = node;
-    final c = _context(context, host);
-    if (w is a.StatefulWidget) return _Mounted(host, w);
+  h.Component draw(a.Widget w, a.BuildContext c, h.BuildContext context) {
+    if (w is a.StatefulWidget) return super.draw(w, c, context);
     if (w is a.CardCarousel &&
         w.height == null &&
         w.children.every(
@@ -291,19 +223,19 @@ class _Node extends h.StatelessComponent {
               !child.fillWidth &&
               CardFace.resolve(c.theme, child) != null,
         )) {
-      return _cardCarousel(w, host);
+      return _cardCarousel(w, this);
     }
     if (w is DatePickerControl &&
         w.trigger.face != null &&
         c.theme.colors.roles != null) {
-      return _DatePopup(w, host, c.theme);
+      return _DatePopup(w, this, c.theme);
     }
     if (w is ComboboxControl &&
         w.trigger.face != null &&
         c.theme.colors.roles != null) {
-      return _Combobox(w, host, c.theme);
+      return _Combobox(w, this, c.theme);
     }
-    if (w is PickerControl) return _pickerField(w, host);
+    if (w is PickerControl) return _pickerField(w, this);
     if (w is a.StatelessWidget) {
       final built = c.guard(
         () => switch (w) {
@@ -317,9 +249,9 @@ class _Node extends h.StatelessComponent {
           c.theme.colors.roles != null) {
         return _Panel(
           built,
-          host.render(built.content),
+          render(built.content),
           built.entrance(c.theme),
-          face: _DialogFace(w, c.theme, host),
+          face: _DialogFace(w, c.theme, this),
         );
       }
       if (w is a.ArcaneMenubar) {
@@ -327,23 +259,21 @@ class _Node extends h.StatelessComponent {
           'div',
           attrs: {'data-menubar': ''},
           css: _bare,
-          children: [host.render(built)],
+          children: [render(built)],
         );
       }
-      return host.render(built);
+      return render(built);
     }
     if (w is a.InheritedWidget) {
-      final scope = _Scope(w, child: host.render(w.child));
+      final scope = HostScope(w, child: render(w.child));
       if (w is a.Theme) return themeElement(w.data, scope);
       if (w is CalendarPopup) {
         return _el('div', attrs: {'data-month': ''}, children: [scope]);
       }
       return scope;
     }
-    if (w is a.PlatformSlot) {
-      return host.slots?.build(w, host.render) ?? host.render(w.fallback);
-    }
-    return _primitive(w, host, c, context);
+    if (w is a.PlatformSlot) return super.draw(w, c, context);
+    return _primitive(w, this, c, context);
   }
 }
 
@@ -359,48 +289,6 @@ class _Slot extends h.StatelessComponent {
 
   @override
   h.Component build(h.BuildContext context) => child;
-}
-
-class _Mounted extends h.StatefulComponent {
-  final _Host host;
-  final a.StatefulWidget node;
-  const _Mounted(this.host, this.node);
-  @override
-  h.State<_Mounted> createState() => _MountedState();
-}
-
-class _MountedState extends h.State<_Mounted> {
-  late final a.StateBinding binding;
-  @override
-  void initState() {
-    super.initState();
-    binding = a.StateBinding(
-      component.node,
-      _context(context, component.host),
-      setState,
-    );
-  }
-
-  @override
-  void didUpdateComponent(_Mounted oldComponent) {
-    super.didUpdateComponent(oldComponent);
-    binding.update(component.node);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    binding.state.didChangeDependencies();
-  }
-
-  @override
-  h.Component build(h.BuildContext context) =>
-      component.host.render(binding.build());
-  @override
-  void dispose() {
-    binding.dispose();
-    super.dispose();
-  }
 }
 
 String _color(int color) =>
@@ -420,17 +308,9 @@ Map<String, String> _alignment(a.Alignment value) => {
   'justify-items': ['start', 'center', 'end'][value.index % 3],
 };
 
-bool _plainClick(web.MouseEvent click) =>
-    !click.defaultPrevented &&
-    !click.ctrlKey &&
-    !click.metaKey &&
-    !click.shiftKey &&
-    !click.altKey &&
-    click.button == 0;
-
 h.EventCallback _localNavigation(Uri uri, a.ValueChanged<Uri> navigate) {
   return (event) {
-    if (!_plainClick(event as web.MouseEvent)) return;
+    if (!plainClick(event as web.MouseEvent)) return;
     event.preventDefault();
     navigate(uri);
   };
@@ -696,6 +576,9 @@ const _css = """
 .arcane-ui{min-height:100dvh;line-height:1.45;overflow-wrap:anywhere}
 .arcane-ui [data-column-probe]::after{content:" . .";font-size:1px;word-spacing:99999px;white-space:normal}
 .arcane-ui *{box-sizing:border-box;min-width:0}
+/* A styled box takes none of these rules. The ids match nothing and rank this
+   over all of them, and under the rules of the box. */
+:where(.arcane-ui [class^=ab-]):not(#_),:where(.arcane-ui [class^=ab-]):not(#_)::before,:where(.arcane-ui [class^=ab-]):not(#_)::after{all:revert-layer}
 /* An expanded child fills the part of a bounded box that it was given. A
    scroll area gets that height through the space around it. */
 @property --outset-y{syntax:"<length>";inherits:false;initial-value:0px}
@@ -738,13 +621,13 @@ const _css = """
 .arcane-ui :is(button,a):where([data-arcane-control]:not([data-arcane-control=ghost],[data-arcane-control=link])){outline:1px solid;outline-offset:-1px}
 .arcane-ui :is([aria-selected=true],[aria-current],[aria-pressed=true],[data-sidebar-selected]){outline:2px solid Highlight;outline-offset:-2px}
 .arcane-ui [aria-invalid=true]{outline:3px double;outline-offset:1px}
-.arcane-ui button:is([aria-pressed=true],[data-tab][aria-selected=true]){forced-color-adjust:none;background:Highlight!important}
-.arcane-ui button:is([aria-pressed=true],[data-tab][aria-selected=true]),.arcane-ui button:is([aria-pressed=true],[data-tab][aria-selected=true]) *{color:HighlightText!important}
+.arcane-ui button:is([aria-pressed=true],[data-tab][aria-selected=true]):where(:not([class^=ab-])){forced-color-adjust:none;background:Highlight!important}
+.arcane-ui button:is([aria-pressed=true],[data-tab][aria-selected=true]):where(:not([class^=ab-])),.arcane-ui button:is([aria-pressed=true],[data-tab][aria-selected=true]):where(:not([class^=ab-])) *{color:HighlightText!important}
 .arcane-ui [data-gauge]{--gauge:CanvasText!important;--gauge-rest:Canvas!important;--gauge-line:CanvasText!important;outline:1px solid CanvasText;outline-offset:-1px}
 .arcane-ui [data-gauge]>*{forced-color-adjust:auto}
 .arcane-ui :is([data-gauge],[data-meter-run]){forced-color-adjust:none}
 .arcane-ui [data-skeleton]{outline:1px solid GrayText;outline-offset:-1px}
-.arcane-ui :focus-visible{outline:2px solid Highlight!important;outline-offset:2px!important}
+.arcane-ui :focus-visible:where(:not([class^=ab-])){outline:2px solid Highlight!important;outline-offset:2px!important}
 }
 /* The place of an open popup and its offset are kept in script. */
 .arcane-ui [popover]{overflow-anchor:none}
@@ -3124,7 +3007,7 @@ class _LayoutState extends h.State<_Layout> {
 
   @override
   h.Component build(h.BuildContext context) {
-    final c = _context(context, component.host);
+    final c = component.host.contextAt(context);
     return _el(
       'div',
       css: {'width': '100%'},
@@ -3195,7 +3078,7 @@ class _VirtualState extends h.State<_VirtualList> {
   @override
   h.Component build(h.BuildContext context) {
     final list = component.list;
-    final c = _context(context, component.host);
+    final c = component.host.contextAt(context);
     final (start, end) = list.visibleRange(offset);
     return _el(
       'div',
@@ -3901,7 +3784,7 @@ class _RadioGroupState extends h.State<_RadioGroup> {
   @override
   h.Component build(h.BuildContext context) {
     final group = component.group;
-    final c = _context(context, component.host);
+    final c = component.host.contextAt(context);
     final palette = c.theme.colors;
     final _ChoiceLook look = _ChoiceLook.of(
       c.theme,

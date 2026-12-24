@@ -862,7 +862,7 @@ class _MenuState extends h.State<_Menu> {
             button,
             component.theme,
             component.host,
-            formContext: _context(context, component.host),
+            formContext: component.host.contextAt(context),
             location: destination,
             attributes: {
               ...attributes,

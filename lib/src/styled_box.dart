@@ -1,0 +1,506 @@
+part of 'package:arcane_ui_jaspr/src/host.dart';
+
+/// Renders a widget that owns its look, or returns null for any other.
+h.Component? _styledWidget(a.Widget w, Host host) => switch (w) {
+  a.StyledBox(tag: a.BoxTag.details) => _Folding(w, host),
+  a.StyledBox() => _styledBox(w, host),
+  a.TextRun() => h.Component.text(w.text),
+  a.StyledField() => _StyledField(w, host),
+  a.StyledImage() => _Picture(w, host),
+  a.StyledDrawing() => _styledDrawing(w, host),
+  a.StyledPage() => _StyledPage(w, host),
+  _ => null,
+};
+
+String? _relation(a.StyledBox box) {
+  final List<String> words = [
+    ?box.relation,
+    if (box.newTab) 'noopener noreferrer',
+  ];
+  return words.isEmpty ? null : words.join(' ');
+}
+
+h.Component _styledBox(
+  a.StyledBox box,
+  Host host, {
+  bool open = false,
+  h.EventCallback? onToggle,
+}) {
+  final a.BoxTag tag = box.tag;
+  final bool button = tag == a.BoxTag.button;
+  final bool link = box.href != null && !box.disabled;
+  final a.VoidCallback? onTap = box.disabled ? null : box.onTap;
+  final Map<String, String> attributes = {
+    if (link) ...{
+      'href': box.href!,
+      if (box.newTab) 'target': '_blank',
+      'rel': ?_relation(box),
+    },
+    if (button) 'type': 'button',
+    if (button && box.disabled) 'disabled': '',
+    if (box.groups.isNotEmpty) 'data-group': box.groups.join(' '),
+    if (box.tabIndex case final int index) 'tabindex': '$index',
+    if (box.inert) 'inert': '',
+    if (!box.draggable) 'draggable': 'false',
+    if (h.kIsWeb && box.onTapOutside != null) 'data-outside': '',
+    'title': ?box.title,
+    if (open) 'open': '',
+    'datetime': ?box.dateTime,
+    'for': ?box.labelFor,
+    if (box.number case final int number) 'value': '$number',
+    if (box.columnSpan != 1) 'colspan': '${box.columnSpan}',
+    if (box.rowSpan != 1) 'rowspan': '${box.rowSpan}',
+    ..._spoken(box.semantics, disabled: box.disabled && !button),
+  };
+  final Map<String, h.EventCallback> events = {
+    if (onTap != null) 'click': (event) => _tap(event, onTap, link: link),
+    ...page.pointerEvents(box),
+    if (box.onFocus case final a.ValueChanged<bool> onFocus)
+      ..._focusEvents(onFocus),
+    if (box.onKey case final a.KeyHandler onKey)
+      'keydown': (event) => _press(event, onKey),
+    'toggle': ?onToggle,
+    // A box cannot say where a form goes, and the browser would load the page.
+    if (tag == a.BoxTag.form) 'submit': (event) => event.preventDefault(),
+  };
+  final List<a.Widget> children = box.children;
+  return h.Component.element(
+    tag: tag.name,
+    id: box.id,
+    classes: host.boxes.use(box.styles),
+    attributes: attributes.isEmpty ? null : attributes,
+    events: events.isEmpty ? null : events,
+    children: [
+      // A browser drops the first line break of a preformatted text.
+      if (!h.kIsWeb && tag == a.BoxTag.pre)
+        if (children.firstOrNull case a.TextRun(:final String text)
+            when text.startsWith('\n'))
+          const h.Component.text('\n'),
+      for (final a.Widget child in children) host.render(child),
+    ],
+  );
+}
+
+Map<String, String> _spoken(a.BoxSemantics s, {bool disabled = false}) => {
+  'role': ?s.role?.name,
+  'aria-label': ?s.label,
+  'aria-labelledby': ?s.labelledBy,
+  'aria-describedby': ?s.describedBy,
+  'aria-controls': ?s.controls,
+  'aria-activedescendant': ?s.activeChild,
+  'aria-roledescription': ?s.roleDescription,
+  if (s.expanded case final bool expanded) 'aria-expanded': '$expanded',
+  if (s.selected case final bool selected) 'aria-selected': '$selected',
+  if (s.pressed case final bool pressed) 'aria-pressed': '$pressed',
+  if (s.checked case final bool checked) 'aria-checked': '$checked',
+  'aria-current': ?s.current?.name,
+  'aria-live': ?s.live?.name,
+  'aria-haspopup': ?s.popup?.name,
+  if (s.atomic) 'aria-atomic': 'true',
+  if (s.busy) 'aria-busy': 'true',
+  if (s.invalid) 'aria-invalid': 'true',
+  if (s.modal) 'aria-modal': 'true',
+  if (disabled || s.disabled) 'aria-disabled': 'true',
+  if (s.hidden) 'aria-hidden': 'true',
+};
+
+/// The last click that a box has used. It goes on to the boxes further out,
+/// which leave it alone.
+web.Event? _usedClick;
+
+void _tap(web.Event event, a.VoidCallback onTap, {required bool link}) {
+  if (event == _usedClick) return;
+  if (link && !plainClick(event as web.MouseEvent)) return;
+  _usedClick = event;
+  onTap();
+}
+
+/// Reports the focus of a box and everything in it. A step from one part of
+/// the box to another is no change.
+Map<String, h.EventCallback> _focusEvents(a.ValueChanged<bool> onFocus) {
+  void report(web.Event event, bool focused) {
+    final web.HTMLElement? other = browser.relatedFocus(
+      event as web.FocusEvent,
+    );
+    final web.Element box = event.currentTarget! as web.Element;
+    if (other != null && box.contains(other)) return;
+    // Chromium also takes the focus from an element that a build removes, in
+    // the middle of that build.
+    scheduleMicrotask(() {
+      if (box.isConnected) onFocus(focused);
+    });
+  }
+
+  return {
+    'focusin': (event) => report(event, true),
+    'focusout': (event) => report(event, false),
+  };
+}
+
+/// Whether a key belongs to the text that an input method puts together. The
+/// one that ends it comes after it in Safari, with the code 229.
+bool _composes(web.KeyboardEvent press) =>
+    press.isComposing || press.keyCode == 229;
+
+/// Returns whether [onKey] used the key.
+bool _press(web.Event event, a.KeyHandler onKey) {
+  final web.KeyboardEvent press = event as web.KeyboardEvent;
+  if (_composes(press)) return false;
+  final String name = press.key;
+  final a.BoxKey key = switch (name) {
+    'ArrowUp' => a.BoxKey.arrowUp,
+    'ArrowDown' => a.BoxKey.arrowDown,
+    'ArrowLeft' => a.BoxKey.arrowLeft,
+    'ArrowRight' => a.BoxKey.arrowRight,
+    'Home' => a.BoxKey.home,
+    'End' => a.BoxKey.end,
+    'PageUp' => a.BoxKey.pageUp,
+    'PageDown' => a.BoxKey.pageDown,
+    'Enter' => a.BoxKey.enter,
+    ' ' => a.BoxKey.space,
+    'Escape' => a.BoxKey.escape,
+    'Tab' => a.BoxKey.tab,
+    _ => a.BoxKey.other,
+  };
+  final bool used = onKey(
+    a.KeyPress(
+      key,
+      character: name.runes.length == 1 ? name : null,
+      shift: press.shiftKey,
+      control: press.ctrlKey,
+      alt: press.altKey,
+      meta: press.metaKey,
+    ),
+  );
+  if (used) {
+    press.preventDefault();
+    press.stopPropagation();
+  }
+  return used;
+}
+
+/// A box that the browser folds. Its `open` belongs to the reader, so a new
+/// build repeats what the page shows.
+class _Folding extends h.StatefulComponent {
+  final a.StyledBox box;
+  final Host host;
+  const _Folding(this.box, this.host);
+
+  @override
+  h.State<_Folding> createState() => _FoldingState();
+}
+
+class _FoldingState extends h.State<_Folding> {
+  late bool _told = component.box.open;
+  late final bool? _sent = browser.sentOpen(context);
+  bool _built = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_sent case final bool open when open != _told) {
+      context.binding.addPostFrameCallback(() {
+        if (mounted) _tell(browser.isOpen(context));
+      });
+    }
+  }
+
+  void _toggle(web.Event event) =>
+      _tell((event.currentTarget! as web.Element).hasAttribute('open'));
+
+  void _tell(bool open) {
+    if (open == _told) return;
+    _told = open;
+    component.box.onToggle?.call(open);
+  }
+
+  @override
+  h.Component build(h.BuildContext context) {
+    final bool open = _built
+        ? browser.isOpen(context)
+        : _sent ?? component.box.open;
+    _built = h.kIsWeb;
+    return _styledBox(
+      component.box,
+      component.host,
+      open: open,
+      onToggle: component.box.onToggle == null ? null : _toggle,
+    );
+  }
+}
+
+class _Picture extends h.StatefulComponent {
+  final a.StyledImage image;
+  final Host host;
+  const _Picture(this.image, this.host);
+
+  @override
+  h.State<_Picture> createState() => _PictureState();
+}
+
+class _PictureState extends h.State<_Picture> {
+  /// The picture that the app has heard of.
+  String? _told;
+
+  void _tell() {
+    final a.StyledImage image = component.image;
+    if (image.onLoaded == null || _told == image.source) return;
+    _told = image.source;
+    image.onLoaded!();
+  }
+
+  /// A picture that was there before this app brings no event.
+  void _tellEarly() {
+    if (!h.kIsWeb || component.image.onLoaded == null) return;
+    context.binding.addPostFrameCallback(() {
+      if (mounted &&
+          browser.imageComplete(context) &&
+          !browser.brokenAvatar(context)) {
+        _tell();
+      }
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _tellEarly();
+  }
+
+  @override
+  void didUpdateComponent(_Picture oldComponent) {
+    super.didUpdateComponent(oldComponent);
+    final a.StyledImage old = oldComponent.image;
+    if (old.onLoaded == null && old.source == component.image.source) {
+      _tellEarly();
+    }
+  }
+
+  @override
+  h.Component build(h.BuildContext context) => _styledImage(
+    component.image,
+    component.host,
+    component.image.onLoaded == null ? null : (_) => _tell(),
+  );
+}
+
+h.Component _styledImage(
+  a.StyledImage image,
+  Host host,
+  h.EventCallback? onLoad,
+) => h.Component.element(
+  tag: 'img',
+  classes: host.boxes.use(image.styles),
+  events: onLoad == null ? null : {'load': onLoad},
+  attributes: {
+    'width': _count(image.width),
+    'height': _count(image.height),
+    'alt': image.alt,
+    if (image.lazy) 'loading': 'lazy',
+    if (image.urgent) 'fetchpriority': 'high',
+    if (image.lazy || image.densities.isNotEmpty) 'decoding': 'async',
+    if (!image.draggable) 'draggable': 'false',
+    if (image.densities.isNotEmpty)
+      'srcset': [
+        for (final a.ImageDensity file in [
+          a.ImageDensity(1, image.source),
+          ...image.densities,
+        ])
+          '${file.source.replaceAll(' ', '%20')} ${_count(file.density)}x',
+      ].join(', '),
+    // A browser starts to load once it reads the source, so it comes last.
+    'src': image.source,
+  },
+);
+
+h.Component _styledDrawing(a.StyledDrawing drawing, Host host) {
+  final String size = _count(drawing.size), grid = _count(drawing.grid);
+  return h.Component.element(
+    tag: 'svg',
+    classes: host.boxes.use(drawing.styles),
+    attributes: {
+      'width': size,
+      'height': size,
+      'viewBox': '0 0 $grid $grid',
+      'fill': 'none',
+      'stroke': 'currentColor',
+      'stroke-width': _count(drawing.stroke),
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'aria-hidden': 'true',
+      'focusable': 'false',
+    },
+    children: [
+      for (final String path in drawing.paths)
+        h.Component.element(tag: 'path', attributes: {'d': path}),
+    ],
+  );
+}
+
+String _pageCss(a.StyledPage page) {
+  const String smooth =
+      '-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale';
+  final a.PageScrollbar? bars = page.scrollbar;
+  final a.BoxStyle? selection = page.selection, focus = page.focus;
+  final List<a.BoxLayer> layers = a.layersOf([page.style]);
+  // The root paints the whole window, and a page of any height in it.
+  final _RuleWriter root = _RuleWriter(
+    (_) => 'html',
+    keeps: (name) => name.startsWith('background'),
+  )..addLayers(layers);
+  final _RuleWriter body = _RuleWriter(
+    (_) => 'body',
+    keeps: (name) => !name.startsWith('background'),
+  )..addLayers(layers);
+  final _RuleWriter others = _RuleWriter(
+    (_) => ':focus-visible$_pageFocusRank',
+  );
+  if (focus != null) others.addLayers(a.layersOf([focus]));
+  return [
+    'html{color-scheme:${page.dark ? 'dark' : 'light'};'
+        'min-height:100%;'
+        '-webkit-text-size-adjust:100%;text-size-adjust:100%;'
+        '${page.scrollInset == 0 ? '' : 'scroll-padding-top:${_dist(page.scrollInset)};'}'
+        '$smooth}',
+    ...root.rules,
+    'body{margin:0;font-synthesis:none;$smooth}',
+    ...body.rules,
+    if (selection != null)
+      '::selection${_block({if (selection.color case final a.Color color) 'color': _tone(color), if (selection.background case final a.Color color) 'background-color': _tone(color)})}',
+    ...others.rules,
+    if (bars != null) ..._barRules(bars),
+    ...{...root.frames, ...body.frames, ...others.frames}.values,
+  ].join();
+}
+
+/// The colored bars of every box that scrolls, in the rules of the standard
+/// and in those of the engines that came before it.
+List<String> _barRules(a.PageScrollbar bars) {
+  final String thumb = _tone(bars.thumb), track = _tone(bars.track);
+  return [
+    '*{${bars.thin ? 'scrollbar-width:thin;' : ''}'
+        'scrollbar-color:$thumb $track}',
+    if (bars.thin) '::-webkit-scrollbar{width:8px;height:8px}',
+    '::-webkit-scrollbar-track{background:$track}',
+    '::-webkit-scrollbar-thumb{border:2px solid transparent;'
+        'border-radius:6px;background:$thumb;background-clip:padding-box}',
+    '::-webkit-scrollbar-thumb:hover{'
+        'background-color:color-mix(in srgb,$thumb 80%,white)}',
+    '::-webkit-scrollbar-corner{background:transparent}',
+  ];
+}
+
+/// Whether two pages take the same rules.
+bool _alike(a.StyledPage one, a.StyledPage other) =>
+    one.style == other.style &&
+    one.selection == other.selection &&
+    one.focus == other.focus &&
+    one.scrollbar == other.scrollbar &&
+    one.dark == other.dark &&
+    one.scrollInset == other.scrollInset;
+
+class _StyledPage extends h.StatefulComponent {
+  final a.StyledPage page;
+  final Host host;
+  const _StyledPage(this.page, this.host);
+
+  @override
+  h.State<_StyledPage> createState() => _StyledPageState();
+}
+
+class _StyledPageState extends h.State<_StyledPage> {
+  a.VoidCallback? _stopKeys;
+  late final page.HostWindow _window = page.HostWindow(context.binding);
+  late final browser.RuleSheet _sheet = component.host.boxes.pageSheet();
+
+  void _dress() {
+    final String css = _pageCss(component.page);
+    if (h.kIsWeb) {
+      _sheet.write(css);
+    } else {
+      component.host.boxes.sendPage(css);
+    }
+  }
+
+  void _onKey(web.Event event) {
+    final a.KeyHandler? onKey = component.page.onKey;
+    if (onKey != null && !event.defaultPrevented) _press(event, onKey);
+  }
+
+  void _followKeys() {
+    if (component.page.onKey == null) {
+      _stopKeys?.call();
+      _stopKeys = null;
+    } else {
+      _stopKeys ??= browser.watchKeys(_onKey);
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _dress();
+    _followKeys();
+    _window.route(component.page.routes);
+  }
+
+  @override
+  void didUpdateComponent(_StyledPage oldComponent) {
+    super.didUpdateComponent(oldComponent);
+    if (!_alike(oldComponent.page, component.page)) _dress();
+    _followKeys();
+    _window.route(component.page.routes);
+  }
+
+  @override
+  void dispose() {
+    _sheet.dispose();
+    _stopKeys?.call();
+    _window.dispose();
+    super.dispose();
+  }
+
+  @override
+  h.Component build(h.BuildContext context) => component.host.render(
+    a.PageWindowScope(window: _window, child: component.page.child),
+  );
+}
+
+/// The rules that a server sends for the boxes of an app, in front of them.
+/// They take shape while the app is built.
+class _SentSheet extends h.Component {
+  final BoxSheet sheet;
+
+  /// Marks the line break that keeps the rest of the page in its words.
+  final bool lead;
+  const _SentSheet(this.sheet, {this.lead = false});
+
+  @override
+  h.Element createElement() => _SentSheetElement(this);
+}
+
+class _SentSheetElement extends h.LeafRenderObjectElement {
+  _SentSheetElement(_SentSheet super.component);
+
+  @override
+  _SentSheet get component => super.component as _SentSheet;
+
+  @override
+  bool shouldRerender(_SentSheet newComponent) => false;
+
+  @override
+  h.RenderObject createRenderObject() {
+    final h.RenderObject parent = parentRenderObjectElement!.renderObject;
+    if (component.lead) {
+      final h.RenderText lead = parent.createChildRenderText('');
+      component.sheet.place(lead: lead);
+      return lead;
+    }
+    final h.RenderFragment sent = parent.createChildRenderFragment();
+    component.sheet.place(sent: sent);
+    return sent;
+  }
+
+  @override
+  void updateRenderObject(h.RenderObject renderObject) {}
+}

@@ -144,6 +144,41 @@ void writeValue(
   if (field.value != value) field.value = value;
 }
 
+String fieldText(h.BuildContext context) => _Editable(_element(context)!).value;
+
+/// What the reader has typed into a field of the server before the app starts,
+/// or null.
+String? sentText(h.BuildContext context) {
+  final web.Element? sent = sentElement(context, 'input');
+  if (sent == null) return null;
+  final _Editable field = _Editable(sent);
+  return field.value == field.defaultValue ? null : field.value;
+}
+
+/// Whether the reader has unfolded the box of the server that the next element
+/// takes over, or null without one.
+bool? sentOpen(h.BuildContext context) =>
+    sentElement(context, 'details')?.hasAttribute('open');
+
+bool hasFocus(h.BuildContext context) =>
+    _element(context) == web.document.activeElement;
+
+/// Changes the text of a field. The caret keeps its distance from the end, so
+/// it stays behind what the reader has just typed.
+void replaceText(h.BuildContext context, String text) {
+  final web.HTMLInputElement field = _element(context)! as web.HTMLInputElement;
+  final String before = field.value;
+  if (before == text) return;
+  // Null in a field for an address or a number.
+  final int? caret = field == web.document.activeElement
+      ? field.selectionEnd
+      : null;
+  field.value = text;
+  if (caret == null) return;
+  final int place = math.max(0, text.length - before.length + caret);
+  field.setSelectionRange(place, place);
+}
+
 /// Focuses an editor that has just appeared, unless the reader is typing
 /// somewhere else.
 void focusEditor(h.BuildContext context) {
@@ -156,6 +191,93 @@ void focusEditor(h.BuildContext context) {
     return;
   }
   (target as web.HTMLElement).focus();
+}
+
+/// What a server has sent and the next elements of [context] take over.
+List<web.Node> _sentNodes(h.BuildContext context) {
+  h.RenderObject? parent;
+  context.visitAncestorElements((ancestor) {
+    if (ancestor case final h.RenderObjectElement element) {
+      parent = element.renderObject;
+    }
+    return parent == null;
+  });
+  return switch (parent) {
+    final h.HydratableDomRenderObject region => region.toHydrate,
+    _ => const [],
+  };
+}
+
+/// The element of a server that the next one in this place takes over, if it
+/// has the same tag.
+web.Element? sentElement(h.BuildContext context, String tag) {
+  for (final web.Node node in _sentNodes(context)) {
+    if (node.isA<web.Element>() && (node as web.Element).localName == tag) {
+      return node;
+    }
+  }
+  return null;
+}
+
+/// A sheet in the head of the page, marked with [name].
+class RuleSheet {
+  final String name;
+  web.HTMLStyleElement? _element;
+  RuleSheet(this.name);
+
+  web.CSSStyleSheet get _sheet {
+    final web.HTMLStyleElement element = _element ??= web.HTMLStyleElement()
+      ..setAttribute(name, '');
+    if (!element.isConnected) web.document.head!.append(element);
+    return element.sheet!;
+  }
+
+  /// Takes over the sheet that a server has put in front of the app, and
+  /// returns its rules. Nothing may stand there when the app starts, or every
+  /// element would leave the page and come back without its focus.
+  String? take(h.BuildContext context) {
+    final List<web.Node> sent = _sentNodes(context);
+    for (final web.Node node in sent) {
+      if (!node.isA<web.HTMLStyleElement>()) continue;
+      final web.HTMLStyleElement style = node as web.HTMLStyleElement;
+      if (!style.hasAttribute(name)) continue;
+      final web.Node? lead = style.previousSibling;
+      if (lead.isA<web.Text>() && lead!.textContent!.trim().isEmpty) {
+        if (sent.remove(lead)) lead.parentNode!.removeChild(lead);
+      }
+      sent.remove(style);
+      web.document.head!.append(style);
+      _element = style;
+      return style.textContent;
+    }
+    return null;
+  }
+
+  /// Adds a rule without a new reading of the others.
+  void add(String rule) {
+    final web.CSSStyleSheet sheet = _sheet;
+    sheet.insertRule(rule, sheet.cssRules.length);
+  }
+
+  /// Makes [css] the whole sheet.
+  void write(String css) {
+    _sheet;
+    if (_element!.textContent != css) _element!.textContent = css;
+  }
+
+  void dispose() => _element?.remove();
+}
+
+bool isOpen(h.BuildContext context) =>
+    _element(context)?.hasAttribute('open') ?? false;
+
+VoidCallback watchKeys(void Function(web.Event event) onKey) {
+  final StreamSubscription<web.KeyboardEvent> keys = web
+      .EventStreamProviders
+      .keyDownEvent
+      .forTarget(web.document)
+      .listen(onKey);
+  return keys.cancel;
 }
 
 void preserveInputs(h.BuildContext c) {

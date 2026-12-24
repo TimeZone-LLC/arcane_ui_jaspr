@@ -1,0 +1,260 @@
+import 'dart:js_interop';
+import 'dart:math' as math;
+
+import 'package:arcane_ui/arcane_ui.dart';
+import 'package:arcane_ui_jaspr/src/dom_tools.dart';
+import 'package:arcane_ui_jaspr/src/page_routes.dart';
+import 'package:jaspr/jaspr.dart' as h;
+import 'package:web/web.dart' as web;
+
+export 'package:arcane_ui_jaspr/src/box_drag.dart' show pointerEvents;
+
+/// The browser window around a [StyledPage].
+class HostWindow implements PageWindow {
+  final h.AppBinding _binding;
+  HostWindow(this._binding);
+
+  PageSteps? _steps;
+  bool _held = false;
+
+  /// Hands the links of the page to [routes], or back to the browser.
+  void route(PageRoutes? routes) {
+    if (routes == null) {
+      _steps?.dispose();
+      _steps = null;
+    } else {
+      (_steps ??= PageSteps(routes, afterBuild)).routes = routes;
+    }
+  }
+
+  void dispose() {
+    route(null);
+    holdScroll(false);
+  }
+
+  static web.HTMLElement? _find(String id) {
+    final web.Element? box = web.document.getElementById(id);
+    return box != null && box.isA<web.HTMLElement>()
+        ? box as web.HTMLElement
+        : null;
+  }
+
+  static web.HTMLElement? _laidOut(String id) {
+    final web.HTMLElement? box = _find(id);
+    return box != null && box.checkVisibility() ? box : null;
+  }
+
+  @override
+  Uri get address => _steps?.address ?? addressOf(web.window.location);
+
+  @override
+  double get width => web.window.innerWidth.toDouble();
+  @override
+  double get height => web.window.innerHeight.toDouble();
+
+  @override
+  bool get hovers => web.window.matchMedia('(hover:hover)').matches;
+
+  @override
+  late final PageScroll scroll = _Scroll(
+    web.document.scrollingElement ?? web.document.documentElement!,
+    web.window,
+  );
+
+  @override
+  PageScroll? scrollOf(String id) {
+    final web.HTMLElement? box = _laidOut(id);
+    return box == null ? null : _Scroll(box, box);
+  }
+
+  @override
+  BoxArea? areaOf(String id) {
+    final web.DOMRect? area = _laidOut(id)?.getBoundingClientRect();
+    return area == null
+        ? null
+        : BoxArea(area.left, area.top, area.width, area.height);
+  }
+
+  @override
+  void reveal(String id, {bool smooth = false, bool nearest = false}) =>
+      _find(id)?.scrollIntoView(
+        web.ScrollIntoViewOptions(
+          behavior: scrollBehavior(smooth),
+          block: nearest ? 'nearest' : 'start',
+          inline: 'nearest',
+        ),
+      );
+
+  @override
+  VoidCallback watch(String id, ValueChanged<bool> onSight) {
+    final web.HTMLElement? box = _find(id);
+    if (box == null) return () {};
+    final web.IntersectionObserver observer = web.IntersectionObserver(
+      ((JSArray<web.IntersectionObserverEntry> entries, JSAny _) => onSight(
+        entries.toDart.last.isIntersecting,
+      )).toJS,
+    )..observe(box);
+    return () => observer.disconnect();
+  }
+
+  @override
+  bool get showsFocus =>
+      web.document.activeElement?.matches(':focus-visible') ?? false;
+
+  @override
+  void focus(String id, {bool scrolls = true}) {
+    final web.HTMLElement? box = _find(id);
+    if (box != null) focusBox(box, scrolls: scrolls);
+  }
+
+  static const String _controls =
+      ':is(a[href],button,input,select,textarea,summary,'
+      '[tabindex]:not([tabindex^="-"])):not(:disabled,[inert],[inert] *)';
+
+  @override
+  void moveFocus(List<String> ids, int step, {bool wraps = false}) {
+    final List<web.HTMLElement> boxes = ids.map(_find).nonNulls.toList();
+    final web.NodeList found = web.document.querySelectorAll(_controls);
+    final List<web.HTMLElement> controls = [];
+    int at = -1;
+    for (int i = 0; i < found.length; i++) {
+      final web.HTMLElement control = found.item(i)! as web.HTMLElement;
+      if (!boxes.any((box) => box.contains(control)) ||
+          !control.checkVisibility(
+            web.CheckVisibilityOptions(visibilityProperty: true),
+          )) {
+        continue;
+      }
+      if (control == web.document.activeElement) at = controls.length;
+      controls.add(control);
+    }
+    if (controls.isEmpty) return;
+    final int last = controls.length - 1;
+    final int to = at < 0
+        ? (step < 0 ? last : 0)
+        : wraps
+        ? (at + step) % controls.length
+        : (at + step).clamp(0, last);
+    focusBox(controls[to]);
+  }
+
+  @override
+  void holdScroll(bool held) {
+    if (held == _held) return;
+    _held = held;
+    final web.HTMLElement root =
+        web.document.documentElement! as web.HTMLElement;
+    final web.HTMLElement body = web.document.body!;
+    if (!held) {
+      root.style.removeProperty('overflow');
+      body.style.removeProperty('padding-right');
+      return;
+    }
+    final int before = root.clientWidth;
+    root.style.setProperty('overflow', 'hidden');
+    final int freed = root.clientWidth - before;
+    if (freed == 0) return;
+    final String own = web.window.getComputedStyle(body).paddingRight;
+    body.style.setProperty('padding-right', 'calc($own + ${freed}px)');
+  }
+
+  @override
+  void open(String href) {
+    final web.HTMLAnchorElement link = web.HTMLAnchorElement()..href = href;
+    if (_steps?.follow(link) != true) web.window.location.assign(link.href);
+  }
+
+  @override
+  void rename(String href) {
+    final web.History history = web.window.history;
+    history.replaceState(history.state, '', href);
+    _steps?.address = addressOf(web.window.location);
+  }
+
+  @override
+  void afterBuild(VoidCallback callback) => _binding
+    ..addPostFrameCallback(callback)
+    // The callback waits for a build, and there may be nothing to build.
+    ..scheduleBuild(() {});
+
+  @override
+  VoidCallback everyFrame(ValueChanged<Duration> onFrame) {
+    late int next;
+    late final JSFunction run;
+    run = ((double now) {
+      // Comes first, so an error in one frame does not end the others.
+      next = web.window.requestAnimationFrame(run);
+      onFrame(sinceStart(now));
+    }).toJS;
+    next = web.window.requestAnimationFrame(run);
+    return () => web.window.cancelAnimationFrame(next);
+  }
+
+  @override
+  VoidCallback onResize(VoidCallback callback) =>
+      listen(web.window, 'resize', (_) => callback());
+
+  @override
+  Future<bool> copy(String text) async {
+    try {
+      await web.window.navigator.clipboard.writeText(text).toDart;
+      return true;
+    } on Object {
+      return false;
+    }
+  }
+
+  @override
+  void remember(String name, String? value) {
+    try {
+      final web.Storage storage = web.window.localStorage;
+      value == null ? storage.removeItem(name) : storage.setItem(name, value);
+    } on Object {
+      // A browser can refuse to keep anything.
+    }
+  }
+
+  @override
+  String? recall(String name) {
+    try {
+      return web.window.localStorage.getItem(name);
+    } on Object {
+      return null;
+    }
+  }
+}
+
+class _Scroll implements PageScroll {
+  final web.Element _box;
+
+  /// Where the browser reports the scrolls of [_box].
+  final web.EventTarget _source;
+  const _Scroll(this._box, this._source);
+
+  @override
+  double get x => _box.scrollLeft;
+  @override
+  double get y => _box.scrollTop;
+  @override
+  double get maxX => math.max(0, _box.scrollWidth - _box.clientWidth) * 1.0;
+  @override
+  double get maxY => math.max(0, _box.scrollHeight - _box.clientHeight) * 1.0;
+  @override
+  double get width => _box.clientWidth.toDouble();
+  @override
+  double get height => _box.clientHeight.toDouble();
+
+  @override
+  void moveTo({double? x, double? y, bool smooth = false}) {
+    final web.ScrollToOptions to = web.ScrollToOptions(
+      behavior: scrollBehavior(smooth),
+    );
+    if (x != null) to.left = x;
+    if (y != null) to.top = y;
+    _box.scrollTo(to);
+  }
+
+  @override
+  VoidCallback follow(VoidCallback onScroll) =>
+      listen(_source, 'scroll', (_) => onScroll());
+}

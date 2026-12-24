@@ -52,6 +52,9 @@ VoidCallback sampleSignal(
 }) => () {};
 
 void focusEditor(h.BuildContext context) {}
+String fieldText(h.BuildContext context) => '';
+bool hasFocus(h.BuildContext context) => false;
+void replaceText(h.BuildContext context, String text) {}
 void writeValue(
   h.BuildContext context,
   String value, {
@@ -121,3 +124,16 @@ void syncTableCheckbox(h.BuildContext context, bool? value) {}
 
 double? setVirtualOffset(h.BuildContext context, double offset) => null;
 void reveal(h.BuildContext context) {}
+
+class RuleSheet {
+  RuleSheet(String name);
+  String? take(h.BuildContext context) => null;
+  void add(String rule) {}
+  void write(String css) {}
+  void dispose() {}
+}
+
+String? sentText(h.BuildContext context) => null;
+bool? sentOpen(h.BuildContext context) => null;
+bool isOpen(h.BuildContext context) => false;
+VoidCallback watchKeys(void Function(web.Event event) onKey) => () {};
