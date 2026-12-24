@@ -122,6 +122,7 @@ String? _media(a.BoxWhen when) {
         a.BoxDevice.coarsePointer => '(pointer:coarse)',
         a.BoxDevice.forcedColors => '(forced-colors:active)',
         a.BoxDevice.dark => '(prefers-color-scheme:dark)',
+        a.BoxDevice.scriptless => '(scripting:none)',
         a.BoxDevice.print => null,
       };
     case a.WhenNot(:final a.BoxWhen of):

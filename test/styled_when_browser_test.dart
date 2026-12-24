@@ -278,6 +278,8 @@ void main() {
       const BoxWhen.not(BoxWhen.dark): true,
       const BoxWhen.all([BoxWhen.not(BoxWhen.print), on]): true,
       const BoxWhen.any([BoxWhen.print, BoxWhen.forcedColors]): false,
+      BoxWhen.scriptless: false,
+      const BoxWhen.not(BoxWhen.scriptless): true,
     };
     await _show(tester, [
       StyledBox(
