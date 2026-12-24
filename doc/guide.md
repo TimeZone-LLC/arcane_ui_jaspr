@@ -120,6 +120,74 @@ Create one router for the lifetime of the screen, read `router.current` for its 
 
 The initial browser history matches the server’s root route. The adapter applies a non-root hash after the first build. To verify the sequence, open a fresh tab at `#/archive`, navigate to the notebook, then use Back and Forward.
 
+## Host pages with their own look
+
+An app of `StyledBox` widgets under a `StyledPage` has no theme. Mount it with `StyledApp` from `styled.dart` instead of `ArcaneApp`. The compiled script then leaves out the themed widgets.
+
+```dart
+import 'package:arcane_ui_jaspr/styled.dart';
+import 'package:jaspr/jaspr.dart';
+
+@client
+class Screen extends StatelessComponent {
+  final String path;
+  const Screen(this.path, {super.key});
+
+  @override
+  Component build(BuildContext context) =>
+      StyledApp(child: Site(Uri.parse(path)));
+}
+```
+
+`PageRoutes` gives such an app addresses without a hash. `open` draws the page at an address and returns false for any address that it leaves to the browser.
+
+```dart
+class Site extends StatefulWidget {
+  final Uri address;
+  const Site(this.address, {super.key});
+
+  @override
+  State<Site> createState() => _SiteState();
+}
+
+class _SiteState extends State<Site> {
+  static const Map<String, String> _pages = {
+    '/': 'Notebook',
+    '/archive': 'Archive',
+  };
+  late String _path = widget.address.path;
+
+  bool _open(Uri address) {
+    if (!_pages.containsKey(address.path)) return false;
+    setState(() => _path = address.path);
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) => StyledPage(
+    style: const BoxStyle(padding: Insets.all(Length.px(24))),
+    routes: PageRoutes(open: _open, focus: 'main'),
+    child: StyledBox(
+      tag: BoxTag.main,
+      id: 'main',
+      tabIndex: -1,
+      children: [
+        TextRun(_pages[_path] ?? 'Not found'),
+        const StyledBox(
+          tag: BoxTag.a,
+          href: '/archive',
+          children: [TextRun('Archive')],
+        ),
+      ],
+    ),
+  );
+}
+```
+
+A click on a link in the page calls `open`, and so do Back and Forward. The adapter adds the history entry, scrolls to the top or to the box named after the `#`, and moves the focus to the box with the id in `focus`. Back returns to the old scroll position. `open` may return a `Future` while a page loads.
+
+Generate or serve an HTML file for each path, since a reload asks the server for it.
+
 ## Use browser services
 
 `ArcaneApp` supplies browser services by default. On the server the registry starts empty. Keep the first render consistent across both environments and check capabilities when an action runs.
