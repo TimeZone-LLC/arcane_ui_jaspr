@@ -32,6 +32,9 @@ class HostWindow implements PageWindow, PageScroll {
   double get maxY => 0;
   @override
   bool get hovers => false;
+  final List<KeyHandler> keys = const [];
+  @override
+  VoidCallback onKey(KeyHandler handler) => () {};
   @override
   bool get hasFocus => false;
   @override

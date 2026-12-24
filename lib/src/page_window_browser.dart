@@ -97,6 +97,15 @@ class HostWindow implements PageWindow {
     return () => observer.disconnect();
   }
 
+  /// Those who hear the keys of the page, in the order in which they came.
+  final List<KeyHandler> keys = [];
+
+  @override
+  VoidCallback onKey(KeyHandler handler) {
+    keys.add(handler);
+    return () => keys.remove(handler);
+  }
+
   @override
   bool get hasFocus {
     final web.Element? active = web.document.activeElement;
@@ -180,10 +189,10 @@ class HostWindow implements PageWindow {
   }
 
   @override
-  void afterBuild(VoidCallback callback) => _binding
-    ..addPostFrameCallback(callback)
-    // The callback waits for a build, and there may be nothing to build.
-    ..scheduleBuild(() {});
+  void afterBuild(VoidCallback callback) =>
+      // An empty build of its own, as there may be nothing else to build. It
+      // comes after the builds that already wait.
+      _binding.scheduleBuild(() => _binding.addPostFrameCallback(callback));
 
   @override
   VoidCallback everyFrame(ValueChanged<Duration> onFrame) {

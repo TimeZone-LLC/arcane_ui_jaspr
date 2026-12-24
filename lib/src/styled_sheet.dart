@@ -85,6 +85,14 @@ String? _states(a.BoxWhen when) {
       return _state(state);
     case a.GroupIs(:final String group, :final a.BoxState state):
       return ':is([data-group~=${_quoted(group)}]${_state(state)} *)';
+    case a.PartIs(
+      :final String group,
+      :final a.BoxState state,
+      :final String? of,
+    ):
+      final String part =
+          ':has([data-group~=${_quoted(group)}]${_state(state)})';
+      return of == null ? part : ':is([data-group~=${_quoted(of)}]$part *)';
     case a.WhenNot(:final a.BoxWhen of):
       final String? states = _states(of);
       return states == null ? null : ':not($states)';
@@ -109,6 +117,8 @@ String? _media(a.BoxWhen when) {
     case a.DeviceIs(:final a.BoxDevice device):
       return switch (device) {
         a.BoxDevice.reducedMotion => '(prefers-reduced-motion:reduce)',
+        a.BoxDevice.reducedTransparency =>
+          '(prefers-reduced-transparency:reduce)',
         a.BoxDevice.coarsePointer => '(pointer:coarse)',
         a.BoxDevice.forcedColors => '(forced-colors:active)',
         a.BoxDevice.dark => '(prefers-color-scheme:dark)',

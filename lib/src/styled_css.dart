@@ -5,6 +5,18 @@ String _count(double value) =>
     ? '${value.toInt()}'
     : '$value';
 
+/// A ratio in whole numbers where it has them. Safari rounds the height of an
+/// image with a decimal one differently.
+String _ratio(double value) {
+  for (int part = 1; part <= 100; part++) {
+    final int whole = (value * part).round();
+    if (whole > 0 && whole / part == value) {
+      return part == 1 ? '$whole' : '$whole/$part';
+    }
+  }
+  return '$value';
+}
+
 String _tone(a.Color color) {
   if (color is a.TextInk) return 'currentColor';
   final int value = color.value;
@@ -322,7 +334,7 @@ Map<String, String> _declare(a.BoxStyle s) => {
   'min-height': ?s.minHeight?.css,
   'max-width': ?s.maxWidth?.css,
   'max-height': ?s.maxHeight?.css,
-  if (s.aspectRatio case final double ratio) 'aspect-ratio': _count(ratio),
+  if (s.aspectRatio case final double ratio) 'aspect-ratio': _ratio(ratio),
   ..._sides('margin', s.margin),
   ..._sides('padding', s.padding),
   if (s.overflowX != null && s.overflowX == s.overflowY)
@@ -333,8 +345,10 @@ Map<String, String> _declare(a.BoxStyle s) => {
   },
   if (s.scrollbars case final bool shown)
     'scrollbar-width': shown ? 'auto' : 'none',
-  if (s.holdsScroll case final bool holds)
-    'overscroll-behavior': holds ? 'contain' : 'auto',
+  if (s.holdsScrollX case final bool holds)
+    'overscroll-behavior-x': holds ? 'contain' : 'auto',
+  if (s.holdsScrollY case final bool holds)
+    'overscroll-behavior-y': holds ? 'contain' : 'auto',
   ..._sides('scroll-margin', s.scrollMargin),
   ..._sides('scroll-padding', s.scrollPadding),
   if (s.background case final a.Color color) 'background-color': _tone(color),

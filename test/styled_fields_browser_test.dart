@@ -126,8 +126,8 @@ const Map<String, (BoxStyle, Map<String, String>)> _fields = {
     },
   ),
   'aspectRatio': (
-    BoxStyle(width: .px(40), aspectRatio: 1.6),
-    {'height': '25px'},
+    BoxStyle(width: .px(40), aspectRatio: 16 / 10),
+    {'height': '25px', 'aspect-ratio': '8 / 5'},
   ),
   'margin': (
     BoxStyle(margin: _edges),
@@ -148,9 +148,13 @@ const Map<String, (BoxStyle, Map<String, String>)> _fields = {
     {'overflow-x': 'auto', 'overflow-y': 'hidden'},
   ),
   'scrollbars': (BoxStyle(scrollbars: false), {'scrollbar-width': 'none'}),
-  'holdsScroll': (
-    BoxStyle(holdsScroll: true),
-    {'overscroll-behavior': 'contain'},
+  'holdsScrollX': (
+    BoxStyle(holdsScrollX: true),
+    {'overscroll-behavior': 'contain auto'},
+  ),
+  'holdsScrollY': (
+    BoxStyle(holdsScrollY: true),
+    {'overscroll-behavior': 'auto contain'},
   ),
   'scrollMargin': (
     BoxStyle(scrollMargin: _edges),

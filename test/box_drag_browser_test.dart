@@ -21,8 +21,9 @@ class _Notes {
     return '${spot.x},${spot.y}${spot.drags ? ' drags' : ''}';
   }
 
-  BoxDrag drag({double slack = 6, String name = ''}) => BoxDrag(
+  BoxDrag drag({double slack = 6, Axis? along, String name = ''}) => BoxDrag(
     slack: slack,
+    along: along,
     onPress: (spot) => all.add('${name}press ${_spot(spot)}'),
     onMove: (spot) => all.add('${name}move ${_spot(spot)}'),
     onRelease: (spot) =>
@@ -286,6 +287,24 @@ void main() {
     _point('box', 'pointerleave', 0, 0);
     _point('box', 'pointerenter', 0, 0, kind: 'pen');
     expect(hovers, [true, false, true]);
+  });
+
+  testClient('a drag along one direction needs a move that way', (
+    tester,
+  ) async {
+    final _Notes notes = _Notes();
+    await _show(tester, [
+      StyledBox(
+        id: 'row',
+        drag: notes.drag(along: Axis.horizontal),
+        children: const [TextRun('Row')],
+      ),
+    ]);
+    _point('row', 'pointerdown', 10, 10);
+    _point('row', 'pointermove', 15, 40);
+    expect(notes.all.last, isNot(contains('drags')));
+    _point('row', 'pointermove', 16, 40);
+    expect(notes.all.last, contains('drags'));
   });
 
   testClient('a tap elsewhere on the page is told after it', (tester) async {

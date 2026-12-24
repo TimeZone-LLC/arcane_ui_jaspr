@@ -409,7 +409,7 @@ class _StyledPage extends h.StatefulComponent {
 }
 
 class _StyledPageState extends h.State<_StyledPage> {
-  a.VoidCallback? _stopKeys;
+  late final a.VoidCallback _stopKeys;
   late final page.HostWindow _window = page.HostWindow(context.binding);
   late final browser.RuleSheet _sheet = component.host.boxes.pageSheet();
 
@@ -423,24 +423,19 @@ class _StyledPageState extends h.State<_StyledPage> {
   }
 
   void _onKey(web.Event event) {
-    final a.KeyHandler? onKey = component.page.onKey;
-    if (onKey != null && !event.defaultPrevented) _press(event, onKey);
-  }
-
-  void _followKeys() {
-    if (component.page.onKey == null) {
-      _stopKeys?.call();
-      _stopKeys = null;
-    } else {
-      _stopKeys ??= browser.watchKeys(_onKey);
-    }
+    final List<a.KeyHandler> keys = [
+      ?component.page.onKey,
+      ..._window.keys,
+    ].reversed.toList();
+    if (keys.isEmpty || event.defaultPrevented) return;
+    _press(event, (press) => keys.any((onKey) => onKey(press)));
   }
 
   @override
   void initState() {
     super.initState();
     _dress();
-    _followKeys();
+    _stopKeys = browser.watchKeys(_onKey);
     _window.route(component.page.routes);
   }
 
@@ -448,14 +443,13 @@ class _StyledPageState extends h.State<_StyledPage> {
   void didUpdateComponent(_StyledPage oldComponent) {
     super.didUpdateComponent(oldComponent);
     if (!_alike(oldComponent.page, component.page)) _dress();
-    _followKeys();
     _window.route(component.page.routes);
   }
 
   @override
   void dispose() {
     _sheet.dispose();
-    _stopKeys?.call();
+    _stopKeys();
     _window.dispose();
     super.dispose();
   }

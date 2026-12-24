@@ -33,7 +33,8 @@ class _Press {
   );
 
   bool passes(web.PointerEvent event) {
-    final double x = event.left - left, y = event.top - top;
+    final double x = drag.along == Axis.vertical ? 0 : event.left - left;
+    final double y = drag.along == Axis.horizontal ? 0 : event.top - top;
     return x * x + y * y >= drag.slack * drag.slack;
   }
 

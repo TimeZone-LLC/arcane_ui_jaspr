@@ -325,6 +325,63 @@ void main() {
     expect(seen, ['1', '2']);
   });
 
+  testClient('a callback in another waits for the change before it', (
+    tester,
+  ) async {
+    late void Function(VoidCallback) change;
+    int count = 0;
+    final PageWindow window = showPage(tester, [
+      Live(
+        () => StyledBox(id: 'count', children: [TextRun('$count')]),
+        (set) => change = set,
+      ),
+    ]);
+    await pumpEventQueue();
+    final List<String> seen = [];
+    change(() => count++);
+    window.afterBuild(() {
+      seen.add(one('count').textContent!);
+      change(() => count++);
+      window.afterBuild(() => seen.add(one('count').textContent!));
+    });
+    await pumpEventQueue();
+    expect(seen, ['1', '2']);
+  });
+
+  testClient('the page hands on the keys that no box has used', (tester) async {
+    final List<String> notes = [];
+    bool uses = false;
+    final PageWindow window = showPage(tester, [
+      StyledBox(id: 'box', tabIndex: 0, onKey: (_) => uses),
+    ]);
+    await frames();
+    bool press() => one('box').dispatchEvent(
+      web.KeyboardEvent(
+        'keydown',
+        web.KeyboardEventInit(key: 'Escape', bubbles: true, cancelable: true),
+      ),
+    );
+    final VoidCallback first = window.onKey((press) {
+      notes.add('first ${press.key.name}');
+      return true;
+    });
+    final VoidCallback second = window.onKey((_) {
+      notes.add('second');
+      return false;
+    });
+    expect(press(), isFalse);
+    expect(notes, ['second', 'first escape']);
+    notes.clear();
+    second();
+    uses = true;
+    expect(press(), isFalse);
+    expect(notes, isEmpty);
+    uses = false;
+    first();
+    expect(press(), isTrue);
+    expect(notes, isEmpty);
+  });
+
   testClient('every frame reports the time until the end', (tester) async {
     final PageWindow window = showPage(tester, [block('box')]);
     final List<Duration> times = [];

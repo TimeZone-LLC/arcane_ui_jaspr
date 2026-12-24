@@ -101,6 +101,41 @@ void main() {
     expect(_holds('inner'), isTrue);
   });
 
+  testClient('a box follows the state of a group inside or beside it', (
+    tester,
+  ) async {
+    const BoxWhen inside = BoxWhen.inside('region', BoxState.open);
+    const BoxWhen beside = BoxWhen.inside(
+      'region',
+      BoxState.open,
+      of: 'places',
+    );
+    await _show(tester, [
+      StyledBox(
+        id: 'places',
+        groups: const ['places'],
+        styles: _shows(inside),
+        children: [
+          StyledBox(
+            id: 'region',
+            groups: const ['region'],
+            semantics: const BoxSemantics(expanded: true),
+            styles: _shows(inside),
+          ),
+          StyledBox(id: 'pin', styles: _shows(beside)),
+        ],
+      ),
+      StyledBox(id: 'other', styles: _shows(beside)),
+    ]);
+    expect(_holds('places'), isTrue);
+    expect(_holds('region'), isFalse);
+    expect(_holds('pin'), isTrue);
+    expect(_holds('other'), isFalse);
+    one('region').setAttribute('aria-expanded', 'false');
+    expect(_holds('places'), isFalse);
+    expect(_holds('pin'), isFalse);
+  });
+
   testClient('a box follows the state of a group around it', (tester) async {
     await _show(tester, [
       StyledBox(
