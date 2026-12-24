@@ -156,7 +156,8 @@ void main() {
           for (int i = 0; i < 4; i++) {
             expect(
               box[i],
-              closeTo(kept[id]![i], .02),
+              // One layout step is 1/64 px, and both values are rounded.
+              closeTo(kept[id]![i], .03),
               reason: '$name at $width: $id $box',
             );
           }
