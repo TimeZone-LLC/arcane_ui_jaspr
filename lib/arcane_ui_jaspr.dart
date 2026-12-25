@@ -3091,6 +3091,8 @@ class _VirtualState extends h.State<_VirtualList> {
       },
       events: {
         'scroll': (e) {
+          // The browser reports a scroll one frame later.
+          if (!mounted) return;
           final next = list.clampOffset(
             (e.target as web.Element).scrollTop.toDouble(),
           );
