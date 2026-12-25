@@ -6,7 +6,7 @@ A generated project gives you a working pair of server and client entry points, 
 
 ```sh
 dart pub global activate jaspr_cli 0.23.5
-dart pub global activate arcane_ui_cli 0.6.0
+dart pub global activate arcane_ui_cli 0.6.1
 arcane create field_notes
 cd field_notes
 arcane run web
@@ -15,7 +15,7 @@ arcane run web
 Open the local URL printed by the development server. The generated web project uses Jaspr’s static mode. If you already have a Jaspr 0.23.5 project, add the shared package and adapter inside its web directory.
 
 ```sh
-dart pub add arcane_ui:0.6.0 arcane_ui_jaspr:0.6.0
+dart pub add arcane_ui:0.6.1 arcane_ui_jaspr:0.6.1
 ```
 
 ## Render your first screen
