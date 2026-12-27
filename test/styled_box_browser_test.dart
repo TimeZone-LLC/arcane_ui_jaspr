@@ -115,6 +115,8 @@ void main() {
         );
     expect(click(meta: true), isTrue);
     expect(taps, 0);
+    // Only macOS opens a tab for this click. Elsewhere the page follows it.
+    web.window.history.replaceState(null, '', ' ');
     expect(click(), isFalse);
     expect(taps, 1);
     expect(web.window.location.hash, isEmpty);
