@@ -1,6 +1,6 @@
 import 'dart:js_interop';
 
-import 'package:arcane_ui/arcane_ui.dart' show VoidCallback;
+import 'package:arcane_ui/arcane_ui.dart' show KeyPress, VoidCallback;
 import 'package:web/web.dart' as web;
 
 /// Hears [type] on [source] until the result is called.
@@ -79,4 +79,38 @@ void focusBox(web.HTMLElement box, {bool scrolls = true}) {
   }
   box.focus(web.FocusOptions(preventScroll: !scrolls));
   if (box.isA<web.HTMLInputElement>()) (box as web.HTMLInputElement).select();
+}
+
+/// Whether this is an Apple computer, whose shortcuts have Cmd.
+final bool isApple = RegExp('Mac|iP(ad|hone|od)')
+    .hasMatch(web.window.navigator.platform);
+
+/// Whether a dialog keeps the reader from the page.
+bool get isCovered => web.document.querySelector('dialog:modal') != null;
+
+/// Keeps the release of the space bar from a tap. Firefox makes one of it,
+/// also after a press that a box has used.
+void keepSpaceDown() => web.document.addEventListener(
+  'keyup',
+  ((web.Event event) => event.preventDefault()).toJS,
+  web.AddEventListenerOptions(once: true, capture: true),
+);
+
+const String _words =
+    'textarea,select,input:not([type=button],[type=checkbox],[type=color],'
+    '[type=file],[type=image],[type=radio],[type=range],[type=reset],'
+    '[type=submit])';
+
+/// Whether the letters of a key at [target] go into a text or a choice.
+bool takesText(web.EventTarget? target) =>
+    target != null &&
+    target.isA<web.HTMLElement>() &&
+    ((target as web.HTMLElement).isContentEditable || target.matches(_words));
+
+/// See [KeyPress.place].
+String? placeOf(web.KeyboardEvent press) {
+  final String code = press.code, key = press.key;
+  if (code.startsWith('Key')) return code.substring(3).toLowerCase();
+  if (code.startsWith('Digit')) return code.substring(5);
+  return key.length > 1 ? key.toLowerCase() : null;
 }

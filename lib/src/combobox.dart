@@ -15,6 +15,11 @@ class _Combobox extends h.StatefulComponent {
 class _ComboboxState extends h.State<_Combobox> {
   late final fallback = component.host.groupName();
   a.VoidCallback? detach;
+
+  /// How many options a long list draws before somebody scrolls on.
+  static const int step = 100;
+  int drawn = step;
+  String? sought;
   a.ArcaneDialog get panel => component.control.panel;
   String get id => panel.id ?? fallback;
   void close() => panel.onClose?.call();
@@ -43,6 +48,12 @@ class _ComboboxState extends h.State<_Combobox> {
   @override
   void didUpdateComponent(_Combobox oldComponent) {
     super.didUpdateComponent(oldComponent);
+    final String? query = switch (panel.children?.firstOrNull) {
+      a.TextInput(:final String? value) => value,
+      _ => null,
+    };
+    if (!panel.isOpen || query != sought) drawn = step;
+    sought = query;
     if (!panel.isOpen) {
       detach?.call();
       detach = null;
@@ -55,6 +66,18 @@ class _ComboboxState extends h.State<_Combobox> {
   void dispose() {
     detach?.call();
     super.dispose();
+  }
+
+  int get total => panel.children!.where(isOption).length;
+
+  static bool isOption(a.Widget item) =>
+      item is a.Button && item.pressed != null && item.label != null;
+
+  /// Draws more options once the end of the drawn ones is near.
+  void scrolled(web.Event event) {
+    final web.Element popup = event.currentTarget! as web.Element;
+    if (popup.scrollHeight - popup.scrollTop - popup.clientHeight > 600) return;
+    if (drawn < total) setState(() => drawn += step);
   }
 
   void navigate(web.Event event) {
@@ -91,6 +114,20 @@ class _ComboboxState extends h.State<_Combobox> {
     };
     if (next == null) return;
     key.preventDefault();
+    // From one end to the other, or past the last option that is drawn.
+    final bool leaves =
+        next == items.length - 1 && key.key != 'ArrowDown' ||
+        next == 0 && index == items.length - 1;
+    if (drawn < total && leaves) {
+      final bool ends = next != 0;
+      setState(() => drawn = ends ? total : drawn + step);
+      context.binding.addPostFrameCallback(() {
+        final more = popup.querySelectorAll('[role=option]:enabled');
+        final int to = ends ? more.length - 1 : index + 1;
+        browser.focusRow(more.item(to % more.length) as web.HTMLElement);
+      });
+      return;
+    }
     browser.focusRow(items.item(next) as web.HTMLElement);
   }
 
@@ -130,13 +167,16 @@ class _ComboboxState extends h.State<_Combobox> {
     List<a.Widget> content,
     a.Widget? search,
     a.Widget? footer,
-    h.Component Function(a.Button, List<a.Text>) option,
+    h.Component Function(a.Button, List<a.Text>, (int, int)? place) option,
   ) {
     final List<h.Component> rows = [];
+    final int all = total;
+    int options = 0;
     for (int i = 0; i < content.length; i++) {
       final a.Widget item = content[i];
       if (item == footer || item == search && item is a.TextInput) continue;
-      if (item is! a.Button || item.pressed == null || item.label == null) {
+      if (options == drawn) break;
+      if (item is! a.Button || !isOption(item)) {
         rows.add(
           item is a.Text && component.control.trigger.face?.field.book == true
               ? _el(
@@ -159,7 +199,8 @@ class _ComboboxState extends h.State<_Combobox> {
         notes.add(next);
         i++;
       }
-      rows.add(option(item, notes));
+      options++;
+      rows.add(option(item, notes, all > drawn ? (options, all) : null));
     }
     return rows;
   }
@@ -223,12 +264,9 @@ class _ComboboxState extends h.State<_Combobox> {
       _ => ('.375rem .5rem', field.shadcn ? '6px' : '0'),
     };
     h.Component line(String text, {bool note = false, bool quiet = false}) =>
-        _el(
-          'span',
+        _oneLine(
+          text,
           css: {
-            'overflow': 'hidden',
-            'text-overflow': 'ellipsis',
-            'white-space': 'nowrap',
             if (note) ...{
               'font-weight': '400',
               if (field.shadcn) ...{
@@ -247,9 +285,12 @@ class _ComboboxState extends h.State<_Combobox> {
               },
             },
           },
-          children: [h.Component.text(text)],
         );
-    h.Component option(a.Button item, List<a.Text> notes) {
+    h.Component option(
+      a.Button item,
+      List<a.Text> notes,
+      (int at, int all)? place,
+    ) {
       final selected = item.pressed == true;
       return _el(
         'button',
@@ -257,6 +298,10 @@ class _ComboboxState extends h.State<_Combobox> {
           'type': 'button',
           'role': 'option',
           'aria-selected': '$selected',
+          if (place case (final int at, final int all)) ...{
+            'aria-posinset': '$at',
+            'aria-setsize': '$all',
+          },
           'tabindex': '-1',
           if (!item.enabled) 'disabled': '',
         },
@@ -383,7 +428,7 @@ class _ComboboxState extends h.State<_Combobox> {
         'data-combobox-popup': '',
         'data-menu-style': style.name,
       },
-      events: {'keydown': navigate},
+      events: {'keydown': navigate, 'scroll': scrolled},
       css: {
         ...skin?.panel ?? _printSelectPanel(theme),
         // The rows stay aligned when a filter shortens the list.

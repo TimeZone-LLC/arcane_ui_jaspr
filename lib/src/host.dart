@@ -1,12 +1,20 @@
 import 'dart:async';
 
 import 'package:arcane_ui/arcane_ui.dart' as a;
+import 'package:arcane_ui_jaspr/src/area_layer.dart'
+    if (dart.library.js_interop) 'package:arcane_ui_jaspr/src/area_layer_browser.dart'
+    as place;
+import 'package:arcane_ui_jaspr/src/caret_editor.dart'
+    if (dart.library.js_interop) 'package:arcane_ui_jaspr/src/caret_editor_browser.dart'
+    as caret;
+import 'package:arcane_ui_jaspr/src/caret_side.dart';
 import 'package:arcane_ui_jaspr/src/page_window.dart'
     if (dart.library.js_interop) 'package:arcane_ui_jaspr/src/page_window_browser.dart'
     as page;
 import 'package:arcane_ui_jaspr/src/stub.dart'
     if (dart.library.js_interop) 'package:arcane_ui_jaspr/src/browser.dart'
     as browser;
+import 'package:jaspr/dom.dart' show Styles;
 import 'package:jaspr/jaspr.dart' as h;
 import 'package:universal_web/web.dart' as web;
 
@@ -14,6 +22,8 @@ part 'styled_css.dart';
 part 'styled_sheet.dart';
 part 'styled_box.dart';
 part 'styled_field.dart';
+part 'caret_field.dart';
+part 'layer_box.dart';
 
 a.SlotRegistry<h.Component> webSlots() => a.SlotRegistry<h.Component>();
 a.PlatformServices webServices() => browser.services();

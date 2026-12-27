@@ -6,6 +6,7 @@ import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
 import 'package:arcane_ui/arcane_ui.dart';
+import 'package:arcane_ui_jaspr/styled.dart';
 import 'package:jaspr_test/client_test.dart';
 import 'package:web/web.dart' as web;
 
@@ -27,6 +28,18 @@ StyledBox _button(String id, {bool disabled = false, int? tabIndex}) =>
       tabIndex: tabIndex,
       children: [TextRun(id)],
     );
+
+/// Hands out the window of the page.
+class Peek extends StatelessWidget {
+  final ValueChanged<PageWindow> onWindow;
+  const Peek(this.onWindow, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    onWindow(PageWindow.of(context));
+    return const StyledBox();
+  }
+}
 
 void main() {
   testClient('a box is found by its id while it takes part in the layout', (
@@ -53,8 +66,7 @@ void main() {
     window
       ..reveal('nowhere')
       ..focus('nowhere')
-      ..moveFocus(const ['nowhere'], 1)
-      ..watch('nowhere', (_) => fail('There is no such box'))();
+      ..moveFocus(const ['nowhere'], 1);
   });
 
   testClient('a box that scrolls moves and tells about it', (tester) async {
@@ -158,6 +170,60 @@ void main() {
     expect(sights, hasLength(2));
   });
 
+  testClient('a box is followed that is still to come', (tester) async {
+    windowSize(800, 600);
+    late PageWindow window;
+    late void Function(VoidCallback) set;
+    bool shown = false;
+    double height = 100;
+    tester.pumpComponent(
+      StyledApp(
+        child: StyledPage(
+          style: const BoxStyle(),
+          child: Live(
+            () => Builder(
+              builder: (context) => StyledBox(
+                children: [
+                  Peek((found) => window = found),
+                  if (shown)
+                    block('box', height: height, key: ValueKey<double>(height)),
+                ],
+              ),
+            ),
+            (hand) => set = hand,
+          ),
+        ),
+      ),
+    );
+    await frames();
+    final List<bool> sights = [];
+    final List<double?> heights = [];
+    final List<VoidCallback> stops = [
+      window.watch('box', sights.add),
+      window.onSize('box', () => heights.add(window.areaOf('box')?.height)),
+    ];
+    await frames(3);
+    expect([...sights, ...heights], isEmpty);
+    set(() => shown = true);
+    await until(() => sights.isNotEmpty && heights.isNotEmpty);
+    expect(sights, [true]);
+    expect(heights, [100]);
+    // With another key it is another element of the same id.
+    set(() => height = 60);
+    await until(() => heights.lastOrNull == 60);
+    set(() => shown = false);
+    await until(() => !sights.last);
+    set(() => shown = true);
+    await until(() => sights.last && heights.last == 60);
+    for (final VoidCallback stop in stops) {
+      stop();
+    }
+    final int told = sights.length + heights.length;
+    set(() => height = 80);
+    await frames(4);
+    expect(sights.length + heights.length, told);
+  });
+
   testClient('any box can take the focus', (tester) async {
     windowSize(800, 600);
     final PageWindow window = showPage(tester, [
@@ -205,13 +271,21 @@ void main() {
   });
 
   testClient('the page tells whether anything has the focus', (tester) async {
-    final PageWindow window = showPage(tester, [_button('one')]);
+    final PageWindow window = showPage(tester, [
+      StyledBox(id: 'box', children: [_button('one')]),
+      block('other'),
+    ]);
+    bool holds(String id) => window.holdsFocus(id);
     await frames();
     expect(window.hasFocus, isFalse);
+    expect(holds('box'), isFalse);
     window.focus('one');
     expect(window.hasFocus, isTrue);
+    expect((holds('one'), holds('box')), (true, true));
+    expect((holds('other'), holds('nowhere')), (false, false));
     one('one').blur();
     expect(window.hasFocus, isFalse);
+    expect(holds('box'), isFalse);
   });
 
   testClient('the focus moves among the controls of some boxes', (

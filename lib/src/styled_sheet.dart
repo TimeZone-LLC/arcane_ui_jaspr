@@ -12,6 +12,12 @@ const String _nameless = '\u0000';
 const String _bareRank = ':not(#_)';
 const String _lookRank = ':not(#_#_)';
 const String _pageFocusRank = ':not(#_#_#_)';
+
+/// What shows the focus in another way in a theme: a field on the frame around
+/// it, and a row by its ground.
+const String _themeFocus =
+    ':where([data-frame]>input,[data-combo-search]>input,[data-command-search] input,'
+    '[role=option],[data-menu-index],[data-command-item])';
 const String _focusRank = ':not(#_#_#_#_)';
 
 const String _bareBox = '[class^=$_boxClass]$_bareRank';
@@ -396,6 +402,11 @@ final class BoxSheet {
   final Set<String> _names = {};
   bool _bare = false, _bareFields = false;
 
+  /// The rules beyond those of a look that are in the page, and all of them
+  /// that a server has sent.
+  final Set<List<String>> _more = Set.identity();
+  String _sentRules = '';
+
   h.RenderText? _lead;
   h.RenderFragment? _sent;
   h.RenderObject? _last;
@@ -414,6 +425,7 @@ final class BoxSheet {
     if (css == null) return;
     _bare = true;
     _bareFields = css.contains(_bareHint);
+    _sentRules = css;
     for (final RegExpMatch name in _sentNames.allMatches(css)) {
       _names.add(name[0]!);
     }
@@ -446,6 +458,14 @@ final class BoxSheet {
       _bareFieldRules.forEach(_write);
     }
     return _add(_LookTree.of(styles, placeholder));
+  }
+
+  /// Puts the [rules] of a box with parts of its own into the page.
+  void useRules(List<String> rules) {
+    _open();
+    if (_more.add(rules) && !_sentRules.contains(rules.first)) {
+      rules.forEach(_write);
+    }
   }
 
   void _open() {

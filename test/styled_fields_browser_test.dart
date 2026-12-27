@@ -156,6 +156,10 @@ const Map<String, (BoxStyle, Map<String, String>)> _fields = {
     BoxStyle(holdsScrollY: true),
     {'overscroll-behavior': 'auto contain'},
   ),
+  'anchorsScroll': (
+    BoxStyle(anchorsScroll: false),
+    {'overflow-anchor': 'none'},
+  ),
   'scrollMargin': (
     BoxStyle(scrollMargin: _edges),
     {'scroll-margin': '1px 2px 3px 4px'},
@@ -360,6 +364,7 @@ const Map<String, (BoxStyle, Map<String, String>)> _fields = {
     BoxStyle(catchesPointer: false),
     {'pointer-events': 'none'},
   ),
+  'keepsColors': (BoxStyle(keepsColors: true), {'forced-color-adjust': 'none'}),
   'touchPanning': (
     BoxStyle(touchPanning: .vertical),
     {'touch-action': 'pan-y pinch-zoom'},

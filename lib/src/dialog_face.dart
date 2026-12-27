@@ -208,7 +208,11 @@ class _DialogFace {
 
   h.Component get close => _el(
     'button',
-    attrs: {'type': 'button', 'aria-label': 'Close', 'data-panel-close': ''},
+    attrs: {
+      'type': 'button',
+      'aria-label': dialog.closeLabel,
+      'data-panel-close': '',
+    },
     events: {'click': (_) => dialog.onClose?.call()},
     children: [
       if (!classic)
@@ -384,6 +388,14 @@ final _dialogCss =
     '''
 .arcane-ui dialog[data-panel-style]:not([data-arcane-transparent])::backdrop{background:var(--panel-backdrop,rgba(0,0,0,.5))}
 .arcane-ui dialog[data-panel-style][open]{display:flex;flex-direction:column;overflow:auto}
+/* The browser alone knows the width before the first build. */
+@media(max-width:${_px(a.ArcaneDialog.phoneWidth)}){
+  .arcane-ui dialog[data-panel-fills]{
+    max-width:none!important;max-height:none!important;width:100%!important;height:var(--panel-room)!important;
+    margin:0!important;border:0!important;border-radius:0!important;box-shadow:none!important
+  }
+  .arcane-ui dialog[data-panel-fills]>[data-panel-body]{flex-grow:1}
+}
 .arcane-ui [data-panel-style] > *{flex-shrink:0}
 .arcane-ui [data-panel-title]{font-family:inherit;font-size:1.25rem;font-weight:600;line-height:1.6;padding-right:2rem;margin-bottom:14px}
 .arcane-ui [data-panel-actions]{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:24px}

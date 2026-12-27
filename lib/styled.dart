@@ -2,3 +2,4 @@
 library;
 
 export 'src/host.dart' show StyledApp, webServices, webSlots;
+export 'src/kept_node.dart';

@@ -86,7 +86,7 @@ void main() {
     expect(taps, ['inner', 'outer', 'waiting']);
   });
 
-  testClient('a link tells of a plain click and goes where it leads', (
+  testClient('a plain click on a link with a tap leaves the address', (
     tester,
   ) async {
     int taps = 0;
@@ -115,10 +115,9 @@ void main() {
         );
     expect(click(meta: true), isTrue);
     expect(taps, 0);
-    expect(click(), isTrue);
+    expect(click(), isFalse);
     expect(taps, 1);
-    expect(web.window.location.hash, '#there');
-    web.window.history.replaceState(null, '', ' ');
+    expect(web.window.location.hash, isEmpty);
   });
 
   testClient('a step inside a box is no change of its focus', (tester) async {
@@ -217,6 +216,81 @@ void main() {
     expect(_one('#more').title, 'Build 1');
     expect(_one('#more').hasAttribute('open'), isTrue);
     expect(told, [true]);
+  });
+
+  testClient('a name in another script keeps its beginning', (tester) async {
+    const BoxStyle line = BoxStyle(
+      display: BoxDisplay.block,
+      width: Length.px(120),
+      whiteSpace: WhiteSpace.nowrap,
+      overflowX: BoxOverflow.hidden,
+      ellipsis: true,
+    );
+    tester.pumpComponent(
+      StyledApp(
+        child: StyledBox(
+          reading: BoxReading.rightToLeft,
+          children: [
+            StyledBox.text(
+              'A name that is far too long',
+              id: 'long',
+              styles: const [line],
+              reading: BoxReading.ofText,
+            ),
+            StyledBox.text(
+              'Short',
+              id: 'short',
+              styles: const [line],
+              reading: BoxReading.ofText,
+            ),
+          ],
+        ),
+      ),
+    );
+    await pumpEventQueue();
+    web.DOMRect letters(String id, int from, int to) {
+      final web.Range range = web.document.createRange();
+      final web.Node text = _one('#$id').firstChild!;
+      range
+        ..setStart(text, from)
+        ..setEnd(text, to);
+      return range.getBoundingClientRect();
+    }
+
+    final web.DOMRect box = _one('#long').getBoundingClientRect();
+    expect(letters('long', 0, 1).left, closeTo(box.left, 1));
+    // A short name stands where the page begins.
+    final web.DOMRect short = _one('#short').getBoundingClientRect();
+    expect(letters('short', 0, 5).right, closeTo(short.right, 1));
+  });
+
+  testClient('a moving box leaves no rules behind', (tester) async {
+    late void Function(VoidCallback) set;
+    double left = 0;
+    tester.pumpComponent(
+      StyledApp(
+        child: Live(
+          () => StyledBox(
+            id: 'mark',
+            styles: const [
+              BoxStyle(position: BoxPosition.absolute, left: Length.px(500)),
+            ],
+            moving: BoxStyle(left: Length.px(left)),
+          ),
+          (hand) => set = hand,
+        ),
+      ),
+    );
+    await pumpEventQueue();
+    final web.CSSStyleSheet sheet =
+        (_one('style[data-boxes]') as web.HTMLStyleElement).sheet!;
+    final int rules = sheet.cssRules.length;
+    for (int step = 1; step < 10; step++) {
+      set(() => left = 10.0 * step);
+      await pumpEventQueue();
+      expect(_one('#mark').getBoundingClientRect().left, left);
+    }
+    expect(sheet.cssRules.length, rules);
   });
 
   testClient('a build changes only what is new', (tester) async {

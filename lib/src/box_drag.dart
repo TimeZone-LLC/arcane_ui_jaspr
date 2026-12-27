@@ -5,7 +5,8 @@ import 'package:arcane_ui_jaspr/src/dom_tools.dart';
 import 'package:jaspr/jaspr.dart' as h;
 import 'package:web/web.dart' as web;
 
-extension on web.MouseEvent {
+/// Where an event is in the window.
+extension EventPlace on web.MouseEvent {
   // package:web reads whole pixels and throws on a part of one.
   @JS('clientX')
   external double get left;
@@ -20,6 +21,7 @@ class _Press {
   final double left, top;
   BoxDrag drag;
   bool drags = false;
+  List<VoidCallback>? _beside;
   _Press(this.box, web.PointerEvent event, this.drag)
     : pointer = event.pointerId,
       left = event.left,
@@ -30,6 +32,7 @@ class _Press {
     event.top,
     at: sinceStart(event.timeStamp),
     drags: drags,
+    touch: event.pointerType == 'touch',
   );
 
   bool passes(web.PointerEvent event) {
@@ -38,8 +41,48 @@ class _Press {
     return x * x + y * y >= drag.slack * drag.slack;
   }
 
-  void end([web.PointerEvent? event]) {
+  /// Hears the pointer beside the box as well. The box has no capture before
+  /// the drag begins, and a quick hand leaves a small one with its first move.
+  void followBeside() => _beside ??= [
+    for (final String type in const [
+      'pointermove',
+      'pointerup',
+      'pointercancel',
+    ])
+      listen(web.document, type, (any) {
+        final web.PointerEvent event = any as web.PointerEvent;
+        if (event.pointerId != pointer ||
+            box.contains(event.target as web.Node?)) {
+          return;
+        }
+        if (!box.isConnected) return forget();
+        event.type == 'pointermove' ? move(event) : end();
+      }, capture: true),
+  ];
+
+  void move(web.PointerEvent event) {
+    // The release was where the page does not hear it.
+    if (event.buttons == 0) return end();
+    if (!drags && passes(event)) {
+      drags = true;
+      // From the press on, the capture would take the tap from a link.
+      box.setPointerCapture(pointer);
+      for (final _Press other in _presses.toList()) {
+        if (other != this && other.pointer == pointer) other.end();
+      }
+    }
+    drag.onMove?.call(spot(event));
+  }
+
+  void forget() {
     _presses.remove(this);
+    for (final VoidCallback stop in _beside ?? const []) {
+      stop();
+    }
+  }
+
+  void end([web.PointerEvent? event]) {
+    forget();
     if (drags) _dragged = box;
     drag.onRelease?.call(event == null ? null : spot(event));
   }
@@ -50,6 +93,22 @@ final List<_Press> _presses = [];
 /// The box of the last drag, until the next press. The click that follows the
 /// release taps nothing in it.
 web.Element? _dragged;
+
+/// Keeps the click that follows the release in [box] from every tap.
+void swallowClick(web.Element box) {
+  _watchPage();
+  _dragged = box;
+}
+
+/// Where a mouse or a finger asks for something.
+PointerSpot spotOf(web.MouseEvent event) => PointerSpot(
+  event.left,
+  event.top,
+  at: sinceStart(event.timeStamp),
+  touch:
+      event.isA<web.PointerEvent>() &&
+      (event as web.PointerEvent).pointerType == 'touch',
+);
 
 bool _watches = false;
 
@@ -124,7 +183,9 @@ bool _rests(web.Event event) =>
 
 void _press(web.PointerEvent event, BoxDrag drag) {
   if (event.button != 0) return;
-  _presses.removeWhere((press) => !press.box.isConnected);
+  for (final _Press press in _presses.toList()) {
+    if (!press.box.isConnected) press.forget();
+  }
   if (_pressOn(event) case final _Press held) {
     // A second finger. The first one is gone where a new one leads.
     if (held.pointer != event.pointerId && !event.isPrimary) return;
@@ -148,24 +209,14 @@ void _follow(web.Event any, BoxDrag drag) {
     case 'pointercancel':
       press.end();
     case 'pointerleave':
-      if (!press.drags) press.end();
+      if (press.drags) return;
+      press
+        ..followBeside()
+        ..move(event);
     case 'lostpointercapture':
       // A finger belongs to what it touches first, until the box takes it.
       if (event.target == press.box) press.end();
     default:
-      // The release was where the page does not hear it.
-      if (event.buttons == 0) {
-        press.end();
-        return;
-      }
-      if (!press.drags && press.passes(event)) {
-        press.drags = true;
-        // From the press on, the capture would take the tap from a link.
-        press.box.setPointerCapture(press.pointer);
-        for (final _Press other in _presses.toList()) {
-          if (other != press && other.pointer == press.pointer) other.end();
-        }
-      }
-      drag.onMove?.call(press.spot(event));
+      press.move(event);
   }
 }

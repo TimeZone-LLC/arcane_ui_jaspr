@@ -94,6 +94,34 @@ const _selectPopupCss = '''
 }
 ''';
 
+/// One line that ends in an ellipsis where the room does. A tip shows the
+/// whole [text] while it is cut. A clamp lets it shrink like wrapping text.
+h.Component _oneLine(
+  String text, {
+  h.Component? words,
+  Map<String, String> css = const {},
+}) => _el(
+  'span',
+  css: {
+    'display': '-webkit-box',
+    '-webkit-box-orient': 'vertical',
+    '-webkit-line-clamp': '1',
+    'min-width': '0',
+    'overflow': 'hidden',
+    'word-break': 'break-all',
+    ...css,
+  },
+  events: {
+    'pointerenter': (event) {
+      final line = event.currentTarget! as web.HTMLElement;
+      // Tall letters alone reach a little below a tight line.
+      final bool cut = line.scrollHeight > line.clientHeight * 1.5;
+      line.title = cut ? text : '';
+    },
+  },
+  children: [words ?? h.Component.text(text)],
+);
+
 /// Share the dropdown's placement, focus, keyboard and theme handling. A
 /// select keeps the field label and value, with listbox/option semantics.
 class _SelectField {
@@ -201,7 +229,13 @@ class _SelectField {
         if (selected == null) ..._hintInk(field),
       },
       events: events,
-      children: [h.Component.text(selected?.label ?? model.placeholder ?? '')],
+      // No list has the words of a prompt, so it is not cut.
+      children: [
+        if (selected != null)
+          _oneLine(selected.label)
+        else
+          h.Component.text(model.placeholder ?? ''),
+      ],
     );
   }
 

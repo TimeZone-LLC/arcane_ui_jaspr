@@ -116,7 +116,7 @@ Map<String, String> _buttonFace(a.ButtonFace f, a.ArcaneTheme theme) {
     'min-height':
         !f.classic &&
             (f.style == a.ButtonStyleId.minimalism ||
-                f.studio && !f.link ||
+                f.studio ||
                 f.minWidth > 0 && !f.shadcn)
         ? 'max(${_px(f.height)},var(--touch,0px))'
         : _px(f.height),

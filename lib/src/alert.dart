@@ -18,6 +18,8 @@ h.Component _themedAlert(
       'position': 'relative',
       if (f.raisedLine) ...{
         'display': 'flex',
+        'flex-wrap': 'wrap',
+        'justify-content': 'flex-end',
         'align-items': 'center',
         if (f.shadcn) 'box-shadow': _shadcnShadow(f.dark),
       } else
@@ -64,7 +66,10 @@ h.Component _themedAlert(
           'align-items': 'flex-start',
           if (alert.child == null) 'flex-wrap': 'wrap',
           'min-width': '0',
-          if (f.raisedLine) 'flex': '1',
+          // The actions go under the words before those have too little room.
+          if (f.raisedLine)
+            'flex':
+                '1 1 ${alert.mark == null ? '6em' : 'calc($side + ${_px(f.gap)} + 6em)'}',
         },
         children: [
           if (alert.mark != null)
@@ -139,9 +144,21 @@ h.Component _themedAlert(
           ),
         ],
       ),
-      if (f.raisedLine)
-        for (final a.Widget action in body.inlineActions) render(action)
-      else if (body.actions.isNotEmpty)
+      if (f.raisedLine) ...[
+        if (body.inlineActions.isNotEmpty)
+          _el(
+            'div',
+            css: {
+              'display': 'flex',
+              'align-items': 'center',
+              'gap': '10px',
+              'max-width': '100%',
+            },
+            children: [
+              for (final a.Widget action in body.inlineActions) render(action),
+            ],
+          ),
+      ] else if (body.actions.isNotEmpty)
         _el(
           'div',
           css: {

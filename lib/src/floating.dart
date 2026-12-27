@@ -1,5 +1,12 @@
 part of 'package:arcane_ui_jaspr/arcane_ui_jaspr.dart';
 
+/// The trigger of a popover or a hover card, inside the hint of its button.
+class _HintedTrigger extends a.Widget {
+  final a.Button button;
+  final h.Component Function(Map<String, String> attributes) draw;
+  const _HintedTrigger(this.button, this.draw);
+}
+
 class _Floating extends h.StatefulComponent {
   final a.FloatingSurface surface;
   final _Host host;
@@ -56,6 +63,7 @@ class _FloatingState extends h.State<_Floating> {
   void didUpdateComponent(_Floating oldComponent) {
     super.didUpdateComponent(oldComponent);
     final old = oldComponent.surface;
+    if (old.open && !visible && !surface.hover) browser.leaveFloating(context);
     if (!visible ||
         old.card.position != card.position ||
         old.card.triggerType != card.triggerType ||
@@ -93,9 +101,14 @@ class _FloatingState extends h.State<_Floating> {
       a.IconButton(:final a.Button button) ||
       a.DeleteIconButton(:final a.Button button) => button,
       a.Button() => source,
+      _HintedTrigger(:final a.Button button) => button,
       _ => null,
     };
+    final a.StyledBox? box = source is a.StyledBox && takesFocus(source)
+        ? source
+        : null;
     final String? name =
+        box?.semantics.label ??
         button?.accessibleName ??
         button?.words ??
         (source is a.Text ? source.data : null);
@@ -106,7 +119,7 @@ class _FloatingState extends h.State<_Floating> {
         : null;
     final attrs = {
       if (!surface.hover) ...{
-        'aria-expanded': '$visible',
+        'aria-expanded': '${surface.expanded && !component.disabled}',
         'aria-haspopup': 'dialog',
         if (visible) 'aria-controls': id,
       } else if (hint == null || hint != name) ...{
@@ -114,17 +127,27 @@ class _FloatingState extends h.State<_Floating> {
         if (visible) 'aria-describedby': id,
       },
     };
-    final trigger = button != null
-        ? _button(
-            button,
-            component.theme,
-            component.host,
-            location: action?.location,
-            formContext: component.host.contextAt(context),
-            attributes: {...?action?.attributes, ...attrs},
-            disabled: component.disabled,
-            row: action != null && button.fullWidth && button.label != null,
-          )
+    h.Component face(Map<String, String> more) => _button(
+      button!,
+      component.theme,
+      component.host,
+      location: action?.location,
+      formContext: component.host.contextAt(context),
+      attributes: {...?action?.attributes, ...attrs, ...more},
+      disabled: component.disabled,
+      row: action != null && button.fullWidth && button.label != null,
+    );
+    final trigger = source is _HintedTrigger
+        ? source.draw(attrs)
+        : button != null
+        ? switch (surface.triggerHint) {
+            final String hint => component.host.render(
+              surface.hinted(_HintedTrigger(button, face), hint),
+            ),
+            null => face(const {}),
+          }
+        : box != null
+        ? triggerBox(box, component.host, attrs)
         : _el(
             'div',
             attrs: {...attrs, if (!component.disabled) 'tabindex': '0'},
@@ -150,9 +173,16 @@ class _FloatingState extends h.State<_Floating> {
         !content.muted;
     return _el(
       'div',
-      attrs: {if (button == null) 'data-hint': ''},
+      attrs: {
+        if (source is _HintedTrigger)
+          'data-hinted': ''
+        else if (button == null && box == null)
+          'data-hint': '',
+      },
       css: {
-        if (button?.fullWidth ?? false) ...{
+        if (box != null)
+          'display': 'grid'
+        else if (button?.fullWidth ?? false) ...{
           'width': '100%',
           // A row in a line of text would be as tall as that line.
           'display': 'grid',
@@ -191,7 +221,10 @@ class _FloatingState extends h.State<_Floating> {
             final root = e.currentTarget as web.Element;
             if ((previous == null || !root.contains(previous)) &&
                 (e.target as web.Element).matches(':focus-visible')) {
-              surface.focus(true);
+              // A popover that closes gives the focus back in its build.
+              scheduleMicrotask(() {
+                if (mounted) surface.focus(true);
+              });
             }
           },
           'focusout': (e) {
@@ -199,7 +232,10 @@ class _FloatingState extends h.State<_Floating> {
             final next = browser.relatedFocus(e as web.FocusEvent);
             if (next == null ||
                 !(e.currentTarget as web.Element).contains(next)) {
-              surface.focus(false);
+              // A build that takes the trigger away sends this as well.
+              scheduleMicrotask(() {
+                if (mounted) surface.focus(false);
+              });
             }
           },
           'pointerdown': (e) {
@@ -226,13 +262,13 @@ class _FloatingState extends h.State<_Floating> {
               'role': surface.hover ? 'tooltip' : 'dialog',
               if (!surface.hover) ...{
                 'tabindex': '-1',
-                'aria-label': source is a.Button
-                    ? source.accessibleName ?? 'Details'
-                    : 'Details',
+                'aria-label': name ?? 'Details',
               },
             },
             css: {
               'position': 'fixed',
+              // The trigger may only show under the pointer.
+              if (!surface.hover) 'visibility': 'visible',
               'inset': 'auto',
               'margin': '0',
               'z-index': '1000',

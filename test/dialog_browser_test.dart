@@ -132,6 +132,39 @@ class _PromptState extends a.State<_Prompt> {
   );
 }
 
+/// A dialog with a part that asks where it is while it is drawn, as a field
+/// with colored text does.
+class _Measured extends a.StatefulWidget {
+  const _Measured();
+
+  @override
+  a.State<_Measured> createState() => _MeasuredState();
+}
+
+class _MeasuredState extends a.State<_Measured> {
+  bool open = false;
+
+  void _set(bool value) => setState(() => open = value);
+
+  @override
+  a.Widget build(a.BuildContext context) => a.Collection(
+    children: [
+      a.Button(label: 'Find', onPressed: () => _set(true)),
+      a.ArcaneDialog(
+        title: 'Find',
+        isOpen: open,
+        onClose: () => _set(false),
+        child: a.Builder(
+          builder: (a.BuildContext context) {
+            web.document.body!.getBoundingClientRect();
+            return a.Text(context.theme.name);
+          },
+        ),
+      ),
+    ],
+  );
+}
+
 const a.Widget _rename = a.DialogText(
   title: 'Rename list',
   isOpen: true,
@@ -371,6 +404,44 @@ void main() {
       expect(_style(close, 'font-size'), size);
     });
   }
+
+  testClient('an open dialog stays still while the colors change', (
+    tester,
+  ) async {
+    final List<Skin> modes = <Skin>[
+      for (final Skin skin in skins)
+        if (skin.name.startsWith('Studio')) skin,
+    ];
+    expect(modes, hasLength(2));
+    int openings = 0;
+    final JSFunction count = ((web.AnimationEvent event) {
+      if (event.animationName == 'arcane-panel-in') openings++;
+    }).toJS;
+    web.document.addEventListener('animationstart', count);
+    addTearDown(
+      () => web.document.removeEventListener('animationstart', count),
+    );
+    tester.pumpComponent(
+      ArcaneApp(child: _Themed(modes.first, const _Measured())),
+    );
+    await _settled();
+    _one('button').click();
+    await _settled();
+    expect(openings, 1);
+    await _ThemedState.latest.change(modes.last);
+    await _ThemedState.latest.change(modes.first);
+    await _settled();
+    expect(openings, 1);
+    final web.HTMLElement dialog = _one('dialog[open]');
+    expect(dialog.matches(':modal'), isTrue);
+    dialog.dispatchEvent(web.Event('cancel', web.EventInit(cancelable: true)));
+    await _settled();
+    expect(web.document.querySelector('dialog[open]'), isNull);
+    _one('button').click();
+    await _settled();
+    expect(_one('dialog[open]').matches(':modal'), isTrue);
+    expect(openings, 2);
+  });
 
   testClient('a comic close box ends with the fields', (tester) async {
     _window(390, 844);

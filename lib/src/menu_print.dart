@@ -89,7 +89,7 @@ const _printMenuCss =
   }
 }
 .arcane-ui [data-menu-style=neubrutalism]
-  > [role^=menuitem]:not(:disabled):is($_lit,[aria-expanded=true]){
+  > [role^=menuitem]:not(:disabled,[aria-disabled=true]):is($_lit,[aria-expanded=true]){
   border-color:var(--print-menu-edge)!important;
   background:var(--print-menu-fill)!important;
   color:var(--print-menu-ink)!important

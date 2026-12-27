@@ -19,7 +19,7 @@ const String _comicCss =
 .arcane-ui [data-balloon][data-floating-edge=right]>[data-floating-arrow]{
   right:-20px;top:clamp(4px,var(--floating-aim-y,50%),100% - 22px);transform:rotate(90deg)
 }
-.arcane-ui [data-menu-style=neucomic]>[data-menu-index]:not(:disabled,[disabled])$_lit,
+.arcane-ui [data-menu-style=neucomic]>[data-menu-index]:not(:disabled,[disabled],[aria-disabled=true])$_lit,
 .arcane-ui [data-command-style=neucomic] [data-command-item]:enabled:is(:hover,:focus-visible){
   border-color:var(--comic-line)!important
 }

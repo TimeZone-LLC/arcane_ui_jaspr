@@ -6,11 +6,18 @@ h.Component? _styledWidget(a.Widget w, Host host) => switch (w) {
   a.StyledBox() => _styledBox(w, host),
   a.TextRun() => h.Component.text(w.text),
   a.StyledField() => _StyledField(w, host),
+  a.CaretField() => _CaretField(w, host),
+  a.AreaLayer() => _AreaLayer(w, host),
   a.StyledImage() => _Picture(w, host),
   a.StyledDrawing() => _styledDrawing(w, host),
   a.StyledPage() => _StyledPage(w, host),
   _ => null,
 };
+
+/// A text that brings its own direction stays on the side of the page.
+const List<String> _readingRules = [
+  '[dir=auto][class^=$_boxClass]$_bareRank{text-align:-webkit-match-parent;text-align:match-parent}',
+];
 
 String? _relation(a.StyledBox box) {
   final List<String> words = [
@@ -25,12 +32,21 @@ h.Component _styledBox(
   Host host, {
   bool open = false,
   h.EventCallback? onToggle,
+  Map<String, String> attributes = const {},
 }) {
   final a.BoxTag tag = box.tag;
   final bool button = tag == a.BoxTag.button;
   final bool link = box.href != null && !box.disabled;
   final a.VoidCallback? onTap = box.disabled ? null : box.onTap;
-  final Map<String, String> attributes = {
+  final a.ValueChanged<a.HeldKeys>? onHeldTap = box.disabled
+      ? null
+      : box.onHeldTap;
+  final a.ValueChanged<a.PointerSpot>? onMenu = box.disabled
+      ? null
+      : box.onMenu;
+  final a.KeyHandler? onKey = box.onKey;
+  if (box.reading == a.BoxReading.ofText) host.boxes.useRules(_readingRules);
+  final Map<String, String> all = {
     if (link) ...{
       'href': box.href!,
       if (box.newTab) 'target': '_blank',
@@ -40,7 +56,9 @@ h.Component _styledBox(
     if (button && box.disabled) 'disabled': '',
     if (box.groups.isNotEmpty) 'data-group': box.groups.join(' '),
     if (box.tabIndex case final int index) 'tabindex': '$index',
+    'dir': ?box.reading?.css,
     if (box.inert) 'inert': '',
+    if (box.tabPasses) 'data-tab-passes': '',
     if (!box.draggable) 'draggable': 'false',
     if (h.kIsWeb && box.onTapOutside != null) 'data-outside': '',
     'title': ?box.title,
@@ -51,14 +69,24 @@ h.Component _styledBox(
     if (box.columnSpan != 1) 'colspan': '${box.columnSpan}',
     if (box.rowSpan != 1) 'rowspan': '${box.rowSpan}',
     ..._spoken(box.semantics, disabled: box.disabled && !button),
+    ...attributes,
   };
   final Map<String, h.EventCallback> events = {
-    if (onTap != null) 'click': (event) => _tap(event, onTap, link: link),
-    ...page.pointerEvents(box),
+    if (onTap != null || onHeldTap != null)
+      'click': (event) {
+        if (onHeldTap != null && _heldTap(event, onHeldTap)) return;
+        if (onTap != null) _tap(event, onTap, link: link);
+      },
+    ..._pointerEvents(box, onMenu),
     if (box.onFocus case final a.ValueChanged<bool> onFocus)
       ..._focusEvents(onFocus),
-    if (box.onKey case final a.KeyHandler onKey)
-      'keydown': (event) => _press(event, onKey),
+    if (onKey != null || onMenu != null)
+      'keydown': (event) {
+        final bool used = onKey != null && _press(event, onKey);
+        if (!used && onMenu != null) page.askByKey(event, onMenu);
+      },
+    if (box.onWheel case final a.WheelHandler onWheel when !box.disabled)
+      'wheel': (event) => _turn(event, onWheel),
     'toggle': ?onToggle,
     // A box cannot say where a form goes, and the browser would load the page.
     if (tag == a.BoxTag.form) 'submit': (event) => event.preventDefault(),
@@ -68,7 +96,16 @@ h.Component _styledBox(
     tag: tag.name,
     id: box.id,
     classes: host.boxes.use(box.styles),
-    attributes: attributes.isEmpty ? null : attributes,
+    styles: onMenu == null && box.moving == null
+        ? null
+        : Styles(
+            raw: {
+              // A phone otherwise shows where a link leads after a long press.
+              if (onMenu != null) '-webkit-touch-callout': 'none',
+              if (box.moving case final a.BoxStyle style) ..._declare(style),
+            },
+          ),
+    attributes: all.isEmpty ? null : all,
     events: events.isEmpty ? null : events,
     children: [
       // A browser drops the first line break of a preformatted text.
@@ -80,6 +117,9 @@ h.Component _styledBox(
     ],
   );
 }
+
+String _figure(double value) =>
+    value == value.roundToDouble() ? '${value.toInt()}' : '$value';
 
 Map<String, String> _spoken(a.BoxSemantics s, {bool disabled = false}) => {
   'role': ?s.role?.name,
@@ -96,6 +136,14 @@ Map<String, String> _spoken(a.BoxSemantics s, {bool disabled = false}) => {
   'aria-current': ?s.current?.name,
   'aria-live': ?s.live?.name,
   'aria-haspopup': ?s.popup?.name,
+  'aria-orientation': ?s.axis?.name,
+  'aria-sort': ?s.sort?.name,
+  if (s.range case final a.BoxRange range) ...{
+    'aria-valuenow': _figure(range.value),
+    if (range.min case final double min) 'aria-valuemin': _figure(min),
+    if (range.max case final double max) 'aria-valuemax': _figure(max),
+    'aria-valuetext': ?range.text,
+  },
   if (s.atomic) 'aria-atomic': 'true',
   if (s.busy) 'aria-busy': 'true',
   if (s.invalid) 'aria-invalid': 'true',
@@ -104,15 +152,96 @@ Map<String, String> _spoken(a.BoxSemantics s, {bool disabled = false}) => {
   if (s.hidden) 'aria-hidden': 'true',
 };
 
+/// Whether a box takes the focus itself, by the Tab key or only by code.
+bool takesFocus(a.StyledBox box) => switch (box) {
+  a.StyledBox(tabIndex: int()) => true,
+  a.StyledBox(tag: a.BoxTag.button || a.BoxTag.summary) => true,
+  _ => box.href != null,
+};
+
+/// A box with [attributes] of the surface that it opens.
+h.Component triggerBox(
+  a.StyledBox box,
+  Host host,
+  Map<String, String> attributes,
+) => _styledBox(box, host, attributes: attributes);
+
 /// The last click that a box has used. It goes on to the boxes further out,
 /// which leave it alone.
 web.Event? _usedClick;
 
-void _tap(web.Event event, a.VoidCallback onTap, {required bool link}) {
+void _tap(web.Event event, a.VoidCallback onTap, {bool link = false}) {
   if (event == _usedClick) return;
-  if (link && !plainClick(event as web.MouseEvent)) return;
+  // The browser opens a tab or a window for any other click on a link.
+  if (link) {
+    if (!plainClick(event as web.MouseEvent)) return;
+    event.preventDefault();
+  }
   _usedClick = event;
   onTap();
+}
+
+/// Returns whether a click with keys held was one for [onHeldTap].
+bool _heldTap(web.Event event, a.ValueChanged<a.HeldKeys> onHeldTap) {
+  final web.MouseEvent click = event as web.MouseEvent;
+  final bool held = click.shiftKey || click.ctrlKey || click.metaKey;
+  // A click from the keyboard has no count.
+  if (event == _usedClick || !held || click.detail == 0) return false;
+  _usedClick = event;
+  event.preventDefault();
+  onHeldTap(
+    a.HeldKeys(
+      shift: click.shiftKey,
+      control: click.ctrlKey,
+      alt: click.altKey,
+      meta: click.metaKey,
+    ),
+  );
+  return true;
+}
+
+/// Firefox tells pixels to those who never ask for the unit.
+void _turn(web.Event event, a.WheelHandler onWheel) {
+  final web.WheelEvent turn = event as web.WheelEvent;
+  if (turn.defaultPrevented) return;
+  final bool used = onWheel(
+    a.WheelTurn(
+      x: turn.clientX.toDouble(),
+      y: turn.clientY.toDouble(),
+      across: turn.deltaX,
+      down: turn.deltaY,
+      keys: a.HeldKeys(
+        shift: turn.shiftKey,
+        control: turn.ctrlKey,
+        alt: turn.altKey,
+        meta: turn.metaKey,
+      ),
+    ),
+  );
+  if (used) turn.preventDefault();
+}
+
+/// The events of a pointer on a box, whose press can start a drag or a wait
+/// for the menu.
+Map<String, h.EventCallback> _pointerEvents(
+  a.StyledBox box,
+  a.ValueChanged<a.PointerSpot>? onMenu,
+) {
+  final Map<String, h.EventCallback> events = page.pointerEvents(box);
+  if (onMenu == null) return events;
+  final Map<String, h.EventCallback> menu = page.menuEvents(onMenu);
+  return {
+    ...events,
+    ...menu,
+    if ((events['pointerdown'], menu['pointerdown']) case (
+      final h.EventCallback drag?,
+      final h.EventCallback hold?,
+    ))
+      'pointerdown': (event) {
+        drag(event);
+        hold(event);
+      },
+  };
 }
 
 /// Reports the focus of a box and everything in it. A step from one part of
@@ -160,21 +289,30 @@ bool _press(web.Event event, a.KeyHandler onKey) {
     ' ' => a.BoxKey.space,
     'Escape' => a.BoxKey.escape,
     'Tab' => a.BoxKey.tab,
+    'Delete' => a.BoxKey.delete,
+    'Backspace' => a.BoxKey.backspace,
+    'F2' => a.BoxKey.f2,
+    'ContextMenu' => a.BoxKey.contextMenu,
     _ => a.BoxKey.other,
   };
   final bool used = onKey(
     a.KeyPress(
       key,
       character: name.runes.length == 1 ? name : null,
+      place: page.placeOf(press),
       shift: press.shiftKey,
       control: press.ctrlKey,
       alt: press.altKey,
       meta: press.metaKey,
+      apple: page.isApple,
+      typing: page.takesText(press.target),
+      covered: page.isCovered,
     ),
   );
   if (used) {
     press.preventDefault();
     press.stopPropagation();
+    if (key == a.BoxKey.space) page.keepSpaceDown();
   }
   return used;
 }
@@ -353,7 +491,7 @@ String _pageCss(a.StyledPage page) {
     keeps: (name) => !name.startsWith('background'),
   )..addLayers(layers);
   final _RuleWriter others = _RuleWriter(
-    (_) => ':focus-visible$_pageFocusRank',
+    (_) => ':focus-visible:not($_themeFocus)$_pageFocusRank',
   );
   if (focus != null) others.addLayers(a.layersOf([focus]));
   return [

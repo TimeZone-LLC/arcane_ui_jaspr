@@ -341,7 +341,7 @@ final String _arcaneCss =
 @keyframes meter-orbit{to{mask-position:100% 0}}
 @media(prefers-reduced-motion:no-preference){.arcane-ui .meter-orbit{animation:meter-orbit .9s steps(8,jump-none) infinite}}
 @media(hover:hover){.arcane-ui [data-tab=arcane]:enabled:hover{background:var(--tab-hover)!important}}
-.arcane-ui [data-menu-style=arcane]>[data-menu-index]:not(:disabled)$_lit small{color:inherit!important}
+.arcane-ui [data-menu-style=arcane]>[data-menu-index]:not(:disabled,[aria-disabled=true])$_lit small{color:inherit!important}
 .arcane-ui [data-menu-style=arcane]>[data-menu-destructive]{
   --menu-hover:color-mix(in srgb,var(--menu-danger) 14%,transparent);--menu-hover-ink:var(--menu-danger)
 }

@@ -170,7 +170,7 @@ const String _neubrutalismCss =
 }
 .arcane-ui [data-tab=neubrutalism]:focus-visible{outline-color:currentColor;outline-offset:-7px}
 
-.arcane-ui [data-menu-style=neubrutalism]>[role^=menuitem]:not(:disabled)$_lit small{color:inherit!important}
+.arcane-ui [data-menu-style=neubrutalism]>[role^=menuitem]:not(:disabled,[aria-disabled=true])$_lit small{color:inherit!important}
 .arcane-ui :is(
   [data-menu-style=neubrutalism]>[role^=menuitem],
   [data-print-picker=neubrutalism] [role=option],

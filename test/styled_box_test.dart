@@ -36,6 +36,57 @@ Future<String> _look(ServerTester tester, List<BoxStyle> styles) async {
 }
 
 void main() {
+  testServer('the sides of a line follow its direction', (tester) async {
+    expect(
+      await _look(tester, const [
+        BoxStyle(
+          start: Length.px(4),
+          padding: Insets.symmetric(horizontal: Length.px(9)),
+          margin: Insets.only(end: Length.px(2)),
+        ),
+        BoxStyle(padding: Insets.only(start: Length.px(1))),
+      ]),
+      '.x{inset-inline-start:4px;margin-inline-end:2px;'
+      'padding-right:9px;padding-left:9px;padding-inline-start:1px}',
+    );
+    expect(
+      await _look(tester, const [
+        BoxStyle(padding: Insets.only(start: Length.px(1))),
+        BoxStyle(padding: Insets.zero),
+      ]),
+      '.x{padding:0}',
+    );
+  });
+
+  testServer('letters have shadows of their own', (tester) async {
+    expect(
+      await _look(tester, const [
+        BoxStyle(
+          cursor: BoxCursor.resizeFalling,
+          textShadows: [Shade(Color(0xff000000), y: 1, blur: 2)],
+        ),
+      ]),
+      '.x{text-shadow:0 1px 2px #000;cursor:nwse-resize}',
+    );
+  });
+
+  testServer('a table says how it is sorted', (tester) async {
+    final html.Document page = await _page(
+      tester,
+      const StyledBox(
+        semantics: BoxSemantics(
+          role: BoxRole.columnHeader,
+          sort: BoxSort.descending,
+        ),
+        moving: BoxStyle(left: Length.px(12)),
+      ),
+    );
+    final html.Element box = page.querySelector('[role=columnheader]')!;
+    expect(box.attributes['aria-sort'], 'descending');
+    expect(box.attributes['style'], 'left: 12px');
+    expect(_rules(page), isNot(contains('12px')));
+  });
+
   testServer('a field can keep the font of the browser', (tester) async {
     expect(
       await _look(tester, const [

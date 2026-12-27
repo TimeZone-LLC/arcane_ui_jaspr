@@ -31,6 +31,7 @@ import 'package:arcane_ui_jaspr/src/stub.dart'
     as browser;
 
 export 'package:arcane_ui_jaspr/src/host.dart' show webServices, webSlots;
+export 'package:arcane_ui_jaspr/src/kept_node.dart';
 
 part 'src/fonts.dart';
 part 'src/style_sheet.dart';
@@ -452,7 +453,7 @@ h.Component themeElement(a.ArcaneTheme t, h.Component child) {
   final a.FontConfig fonts = t.typefaces;
   final a.FieldFace? field = t.fieldFace(a.ButtonSize.md);
   final ({String name, String css}) page = _pageBar(t);
-  h.Component element(List<h.Component> sheets) => _el(
+  h.Component element(List<h.Component> sheets, a.ArcaneTheme? around) => _el(
     'div',
     classes: 'arcane-ui',
     attrs: {'data-page-bar': page.name},
@@ -519,6 +520,10 @@ h.Component themeElement(a.ArcaneTheme t, h.Component child) {
       },
       'color': _color(p.ink),
       'background': _color(p.background),
+      // A part of a page is as high as its content, and on the same ground it
+      // is no box of its own.
+      if (around != null) 'min-height': '0',
+      if (around?.colors.background == p.background) 'display': 'contents',
     },
     children: [...sheets, child],
   );
@@ -2102,8 +2107,15 @@ h.Component _primitive(
     );
   }
   if (w is a.ArcaneRadioGroup) return _RadioGroup(w, host);
-  if (w is a.ArcaneDropdownMenu) return _Menu(w, host, t);
+  if (w is a.ArcaneDropdownMenu) {
+    return _Menu(w, host, t, keyNames: WorkKeyNames.of(c));
+  }
   if (w is a.Button) {
+    if (w.tooltip case final String tip?) {
+      return render(
+        a.ArcaneTooltip(text: tip, child: a.Button.from(w, tipped: false)),
+      );
+    }
     final scope = a.ArcaneFieldScope.forControl(c, w);
     final Map<String, String> attributes = w is a.ChoiceTrigger
         ? _pickerAttributes(
@@ -2397,7 +2409,9 @@ h.Component _primitive(
           'input': (e) {
             if (w.disabled || control.disabled || w.readOnly) return;
             if (multiline) {
-              w.onChanged?.call((e.target as web.HTMLTextAreaElement).value);
+              final text = (e.target as web.HTMLTextAreaElement).value;
+              _EditableState.around(key)?.typed(text);
+              w.onChanged?.call(text);
               return;
             }
             final input = e.target as web.HTMLInputElement;
@@ -2414,10 +2428,14 @@ h.Component _primitive(
               }
             }
             if (code && face.classic) _followCodeCaret(e);
+            _EditableState.around(key)?.typed(input.value);
             w.onChanged?.call(input.value);
           },
           'focus': (_) => w.onFocus?.call(),
-          'blur': (_) => w.onBlur?.call(),
+          'blur': (_) {
+            _EditableState.around(key)?.settle();
+            w.onBlur?.call();
+          },
           if (code && face.classic) ...{
             'keyup': _followCodeCaret,
             'click': _followCodeCaret,
@@ -2430,6 +2448,7 @@ h.Component _primitive(
                 // Submission may synchronously focus another dialog's first
                 // button. Do not also activate it with the same key.
                 e.preventDefault();
+                _EditableState.around(key)?.settle();
                 w.onSubmitted!.call((e.target as web.HTMLInputElement).value);
               }
             },
@@ -2441,7 +2460,8 @@ h.Component _primitive(
       return _Editable(
         w.value,
         hydrateValue: secret,
-        controlled: secret && w.value != null,
+        controlled: !multiline && w.value != null,
+        typing: true,
         autofocus: w.autofocus && !w.disabled && !control.disabled,
         control.wrap(
           w.label,
@@ -2526,7 +2546,7 @@ h.Component _primitive(
         invalid: isSwitch && w.invalid,
         describedBy: isSwitch ? w.describedBy : null,
       );
-      final change = control.disabled ? null : w.onChanged;
+      final change = control.disabled || w.disabled ? null : w.onChanged;
       final inlineHelp = !isSwitch && w.description != null;
       final h.Component input = _el(
         'input',
@@ -3375,8 +3395,6 @@ class _PanelState extends h.State<_Panel> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Reconcile the browser-owned open attribute after a viewport update,
-    // including panels whose shared widget did not change.
     sync();
   }
 
@@ -3395,15 +3413,22 @@ class _PanelState extends h.State<_Panel> {
     final area = _ViewInsets.of(context);
     final available = '100% - ${_px(area.top + area.bottom)}';
     final height = panel.height;
+    final String? top = center && panel.nearTop
+        ? 'min(${a.ArcaneDialog.topRoom.$1 * 100}dvh,${_px(a.ArcaneDialog.topRoom.$2)})'
+        : null;
     return _el(
       'dialog',
       attrs: {
         'id': ?panel.id,
+        // The browser sets it. Jaspr takes away what is not named here, and
+        // the dialog would open once more.
+        if (controller.shows) 'open': '',
         if (component.timing.duration > Duration.zero) 'data-panel-motion': '',
         'aria-label': panel.label,
         if (panel.alert) 'role': 'alertdialog',
         if (face != null) ...face.attributes,
         if (!panel.showBackdrop) 'data-arcane-transparent': '',
+        if (panel.fillsPhone) 'data-panel-fills': '',
         if (month) 'data-panel-month': '',
       },
       css: {
@@ -3419,7 +3444,10 @@ class _PanelState extends h.State<_Panel> {
         'border-radius': 'var(--radius)',
         // The month may reach under a vertical scrollbar.
         'overflow': month ? 'hidden auto' : 'auto',
-        'max-height': 'calc($available - ${center ? 32 : 0}px)',
+        'max-height': top == null
+            ? 'calc($available - ${center ? 32 : 0}px)'
+            : 'calc($available - $top - 16px)',
+        if (panel.fillsPhone) '--panel-room': 'calc($available)',
         'max-width':
             'min(${center ? 'calc(100% - var(--panel-gutter,32px))' : '100%'}, ${_px(panel.maxWidth)})',
         'width': panel.width == null ? '100%' : _panelLength(panel.width!),
@@ -3430,7 +3458,7 @@ class _PanelState extends h.State<_Panel> {
           a.PanelPlacement.bottom => 'auto auto 0',
           a.PanelPlacement.left => 'auto auto auto 0',
           a.PanelPlacement.right => 'auto 0 auto auto',
-          _ => 'auto',
+          _ => top == null ? 'auto' : '$top auto auto',
         },
         if (panel.placement == a.PanelPlacement.start)
           'margin-inline-start': '0',
@@ -3713,7 +3741,11 @@ class _Editor extends h.StatelessComponent {
     tag,
     key: editor,
     css: css,
-    attrs: attrs,
+    // What is on screen stays, and [_Editable] changes it where it has to.
+    attrs: {
+      ...attrs,
+      if (attrs.containsKey('value')) 'value': ?browser.shownText(editor),
+    },
     events: events,
     children: children,
   );
@@ -3726,11 +3758,15 @@ class _Editable extends h.StatefulComponent {
   final String? value;
   final h.Component child;
   final bool hydrateValue, controlled, autofocus;
+
+  /// Keeps what the reader types until the app has caught up with it.
+  final bool typing;
   const _Editable(
     this.value,
     this.child, {
     this.hydrateValue = false,
     this.controlled = false,
+    this.typing = false,
     this.autofocus = false,
     super.key,
   });
@@ -3739,6 +3775,11 @@ class _Editable extends h.StatefulComponent {
 }
 
 class _EditableState extends h.State<_Editable> {
+  late final a.TypedText typed = a.TypedText(component.value ?? '');
+
+  static a.TypedText? around(h.GlobalKey editor) =>
+      editor.currentContext?.findAncestorStateOfType<_EditableState>()?.typed;
+
   @override
   void initState() {
     super.initState();
@@ -3760,11 +3801,12 @@ class _EditableState extends h.State<_Editable> {
   @override
   void didUpdateComponent(_Editable oldComponent) {
     super.didUpdateComponent(oldComponent);
-    if (component.controlled || oldComponent.value != component.value) {
-      context.binding.addPostFrameCallback(() {
-        if (mounted) browser.writeValue(context, component.value ?? '');
-      });
-    }
+    final bool isNew = oldComponent.value != component.value;
+    if (!isNew && !component.controlled) return;
+    if (component.typing && !typed.takes(component.value ?? '')) return;
+    context.binding.addPostFrameCallback(() {
+      if (mounted) browser.writeValue(context, component.value ?? '');
+    });
   }
 
   @override
@@ -4283,10 +4325,11 @@ h.Component _button(
         a.ButtonVariant.secondary,
         a.ButtonVariant.outline,
       }.contains(w.variant);
-  return _el(
+  final h.Component button = _el(
     location == null ? 'button' : 'a',
     attrs: {
       'id': ?w.id,
+      if (w.autofocus) 'autofocus': '',
       if (location == null)
         'type': w.type.value
       else
@@ -4365,7 +4408,7 @@ h.Component _button(
       if (w.variant == a.ButtonVariant.link) 'text-decoration': 'underline',
       if (w.variant == a.ButtonVariant.ghost ||
           w.variant == a.ButtonVariant.link)
-        'background-color': 'transparent',
+        'background': 'transparent',
       if (w.fullWidth) 'width': '100%',
       if (w.truncate) ...{
         'white-space': 'nowrap',
@@ -4413,6 +4456,12 @@ h.Component _button(
             w.variant != a.ButtonVariant.primary) ...{
           'background': _color(face.hoverFill),
           'color': _color(face.hoverInk),
+        },
+        if (face.studio && w.pressed == true && w is! a.RatingButton) ...{
+          'background': _color(face.heldFill),
+          'color': _color(face.heldInk),
+          '--button-hover-fill': _color(face.heldFill),
+          '--button-hover-ink': _color(face.heldInk),
         },
         // A 320px phone leaves 134px per motion action. Keep room for
         // the 15-character label before wrapping onto a second line.
@@ -4471,6 +4520,8 @@ h.Component _button(
           'white-space': 'nowrap',
         },
       },
+      if (w.minWidth case final double least)
+        'min-width': 'min(100%,max(${_px(least)},var(--touch,0px)))',
     },
     events: {
       ...events,
@@ -4589,13 +4640,13 @@ h.Component _button(
         _sidebarNote(w)
       else if (w.loading || words != null)
         if (face != null && face.classic)
-          _pixelCaption(w.loading ? 'Loading…' : words!, cut: w.truncate)
+          _pixelCaption(w.loading ? w.loadingLabel : words!, cut: w.truncate)
         // A flex row cannot shorten a bare run of text.
         else if (face != null && w.truncate)
           _el(
             'span',
             css: const {'overflow': 'hidden', 'text-overflow': 'ellipsis'},
-            children: [text(w.loading ? 'Loading…' : words!)],
+            children: [text(w.loading ? w.loadingLabel : words!)],
           )
         else if (w is a.PageButton)
           ..._arrowed(words!)
@@ -4608,7 +4659,7 @@ h.Component _button(
         else if (w is a.ChoiceTrigger)
           _triggerLabel(w)
         else
-          text(w.loading ? 'Loading…' : words!)
+          text(w.loading ? w.loadingLabel : words!)
       else if (w.child case final a.ArcaneGlyph glyph?)
         _glyph(glyph, t, fit: glyphSize)
       else if (w.child case final child?)
@@ -4631,6 +4682,30 @@ h.Component _button(
       if (w is ToggleFace && w.framed) _toggleEnd(']'),
     ],
   );
+  return w.autofocus ? _FirstFocus(button) : button;
+}
+
+/// Gives the focus to a control once it is on the page. The browser reads the
+/// attribute for it only while a page or a dialog opens.
+class _FirstFocus extends h.StatefulComponent {
+  final h.Component child;
+  const _FirstFocus(this.child);
+  @override
+  h.State<_FirstFocus> createState() => _FirstFocusState();
+}
+
+class _FirstFocusState extends h.State<_FirstFocus> {
+  @override
+  void initState() {
+    super.initState();
+    if (!h.kIsWeb) return;
+    context.binding.addPostFrameCallback(() {
+      if (mounted) browser.focusFirst(context);
+    });
+  }
+
+  @override
+  h.Component build(h.BuildContext context) => component.child;
 }
 
 class _ScrollMemory extends h.StatefulComponent {

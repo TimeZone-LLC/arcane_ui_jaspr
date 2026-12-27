@@ -110,10 +110,10 @@ _MenuSkin _classicMenuSkin(
 
 final _classicMenuCss =
     '''
-.arcane-ui [data-menu-style=ascii]>[data-menu-destructive]:not(:disabled)$_lit{
+.arcane-ui [data-menu-style=ascii]>[data-menu-destructive]:not(:disabled,[aria-disabled=true])$_lit{
   background:var(--menu-danger)!important
 }
-.arcane-ui [data-menu-style=ascii]>[data-menu-index]:not(:disabled):is($_lit,[aria-expanded=true]) *{color:inherit!important}
+.arcane-ui [data-menu-style=ascii]>[data-menu-index]:not(:disabled,[aria-disabled=true]):is($_lit,[aria-expanded=true]) *{color:inherit!important}
 .arcane-ui [data-menu-style=win95] [role^=menuitem] :is(kbd,small){color:inherit!important;font-size:1em!important}
 .arcane-ui [data-menu-style=win95] [role^=menuitem] kbd{padding-inline-start:16px}
 .arcane-ui [data-menu-style=win95] [role=presentation]{padding-block:2px!important;padding-inline:24px 12px!important;font-size:1em!important}

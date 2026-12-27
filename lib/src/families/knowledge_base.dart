@@ -5,9 +5,11 @@ _FamilyLook _knowledgeBaseLook(a.ThemePalette p) {
   final String rule = _color(p.input);
   final String navy = _color(p.primary);
   String mark(String path) => _drawing(p.primary, path, stroke: 1.6);
+  // A highlighter, so the marked passage keeps its own ink.
+  final _Paint marker = (fill: p.isDark ? '#5b4a1d' : '#f3dc8c', ink: ink);
   return _FamilyLook(
-    // A highlighter, so the marked passage keeps its own ink.
-    selection: (fill: p.isDark ? '#5b4a1d' : '#f3dc8c', ink: ink),
+    selection: marker,
+    marked: marker,
     autofill: (fill: _color(p.accent), ink: ink),
     caret: navy,
     backdrop: p.isDark ? 'rgb(8 11 18 / .66)' : 'rgb(20 26 38 / .42)',

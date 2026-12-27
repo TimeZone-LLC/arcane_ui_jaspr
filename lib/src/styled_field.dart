@@ -1,5 +1,9 @@
 part of 'package:arcane_ui_jaspr/src/host.dart';
 
+const List<String> _fieldDirection = [
+  'input[dir=ltr]$_bareRank{text-align:-webkit-match-parent;text-align:match-parent}',
+];
+
 class _StyledField extends h.StatefulComponent {
   final a.StyledField field;
   final Host host;
@@ -16,6 +20,7 @@ class _StyledFieldState extends h.State<_StyledField> {
   /// Whether the element carries a text that this app gave it.
   late bool _filled = _early != null;
   bool _built = false;
+  late final a.TypedText _typed = a.TypedText(component.field.value);
 
   @override
   void initState() {
@@ -24,7 +29,7 @@ class _StyledFieldState extends h.State<_StyledField> {
     context.binding.addPostFrameCallback(() {
       if (!mounted) return;
       final a.StyledField field = component.field;
-      if (_early case final String text) field.onChanged?.call(text);
+      if (_early case final String text) _onChanged(text);
       if (browser.hasFocus(context)) {
         field.onFocus?.call(true);
       } else if (field.autofocus && !field.disabled) {
@@ -36,12 +41,18 @@ class _StyledFieldState extends h.State<_StyledField> {
   @override
   void didUpdateComponent(_StyledField oldComponent) {
     super.didUpdateComponent(oldComponent);
+    final String? value = component.field.value;
+    if (value == null || !_typed.takes(value)) return;
     context.binding.addPostFrameCallback(() {
-      if (!mounted) return;
-      if (component.field.value case final String value) {
-        browser.replaceText(context, value);
-      }
+      if (mounted) browser.replaceText(context, value);
     });
+  }
+
+  void _onChanged(String text) {
+    final a.ValueChanged<String>? hear = component.field.onChanged;
+    if (hear == null) return;
+    _typed.typed(text);
+    hear(text);
   }
 
   void _onKey(web.Event event) {
@@ -55,7 +66,19 @@ class _StyledFieldState extends h.State<_StyledField> {
     }
     // A form around the field would load the page again.
     press.preventDefault();
+    _typed.settle();
     field.onSubmitted!((press.currentTarget! as web.HTMLInputElement).value);
+  }
+
+  void _paste(web.Event event, a.PasteHandler onPaste) {
+    final a.StyledField field = component.field;
+    if (field.readOnly || field.disabled) return;
+    final String? text = (event as web.ClipboardEvent).clipboardData?.getData(
+      'text/plain',
+    );
+    if (text != null && text.isNotEmpty && onPaste(text)) {
+      event.preventDefault();
+    }
   }
 
   @override
@@ -69,6 +92,7 @@ class _StyledFieldState extends h.State<_StyledField> {
     _filled = _filled || field.value != null;
     _built = h.kIsWeb;
     final bool secret = field.type == a.TextInputType.password;
+    if (field.leftToRight) component.host.boxes.useRules(_fieldDirection);
     return h.Component.element(
       tag: 'input',
       id: field.id,
@@ -78,7 +102,12 @@ class _StyledFieldState extends h.State<_StyledField> {
       ),
       attributes: {
         'type': field.type.name,
+        if (field.keypad != a.FieldKeypad.letters)
+          'inputmode': field.keypad == a.FieldKeypad.whole
+              ? 'numeric'
+              : 'decimal',
         if (h.kIsWeb || !secret) 'value': ?text,
+        if (field.leftToRight) 'dir': 'ltr',
         'placeholder': ?field.placeholder,
         'name': ?field.name,
         'autocomplete': ?field.autocomplete,
@@ -96,14 +125,17 @@ class _StyledFieldState extends h.State<_StyledField> {
         ..._spoken(field.semantics),
       },
       events: {
-        if (field.onChanged case final a.ValueChanged<String> onChanged)
+        if (field.onChanged != null)
           'input': (event) =>
-              onChanged((event.currentTarget! as web.HTMLInputElement).value),
+              _onChanged((event.currentTarget! as web.HTMLInputElement).value),
+        if (field.value != null) 'blur': (_) => _typed.settle(),
         if (field.onKey != null || field.onSubmitted != null) 'keydown': _onKey,
+        if (field.onPaste case final a.PasteHandler onPaste)
+          'paste': (event) => _paste(event, onPaste),
         if (field.onFocus case final a.ValueChanged<bool> onFocus)
           ..._focusEvents(onFocus),
         if (field.onTap case final a.VoidCallback onTap)
-          'click': (event) => _tap(event, onTap, link: false),
+          'click': (event) => _tap(event, onTap),
       },
     );
   }

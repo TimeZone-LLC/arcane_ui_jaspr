@@ -7,6 +7,7 @@ import 'package:arcane_ui/arcane_ui.dart';
 import 'package:jaspr/jaspr.dart' as h;
 
 PlatformServices services() => PlatformServices();
+const bool isApple = false, hovers = true;
 RouteHistory history() => MemoryHistory();
 Future<bool> confirm(String title, String message) async => false;
 void notify(String message) {}
@@ -40,6 +41,7 @@ VoidCallback animate(
 void preserveInputs(h.BuildContext c) {}
 
 class PanelController {
+  bool get shows => false;
   void sync(h.BuildContext context, Panel panel) {}
   void close(Panel panel) {}
 }
@@ -51,7 +53,9 @@ VoidCallback sampleSignal(
   VoidCallback? onReduced,
 }) => () {};
 
+void focusFirst(h.BuildContext context) {}
 void focusEditor(h.BuildContext context) {}
+String? shownText(h.GlobalKey field) => null;
 String fieldText(h.BuildContext context) => '';
 bool hasFocus(h.BuildContext context) => false;
 void replaceText(h.BuildContext context, String text) {}
@@ -77,6 +81,9 @@ void focusMenu(
   int level = 0,
   bool fromTop = false,
 }) {}
+VoidCallback? heldFocus() => null;
+({double x, double y})? spotIn(h.BuildContext context, PointerSpot spot) =>
+    null;
 void focusRow(web.HTMLElement row) {}
 void turnMenubar(h.BuildContext context, int step, {required bool open}) {}
 void focusField(web.Event event) {}
@@ -106,6 +113,7 @@ double resizeCoordinate(web.PointerEvent event, bool horizontal) => 0;
 VoidCallback rememberScroll(h.BuildContext context, String id) => () {};
 
 void focusFloating(h.BuildContext context, bool popup) {}
+void leaveFloating(h.BuildContext context) {}
 
 void paintCarousel(h.BuildContext context, CarouselTrack track) {}
 

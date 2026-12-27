@@ -90,13 +90,22 @@ Map<String, String> _sides(String name, a.Insets? insets) => switch (insets) {
     :final a.Length bottom,
     :final a.Length left,
   ) =>
-    {name: _around(top.css, right.css, bottom.css, left.css)},
+    {
+      name: _around(top.css, right.css, bottom.css, left.css),
+      ..._ends(name, insets),
+    },
   _ => {
     '$name-top': ?insets.top?.css,
     '$name-right': ?insets.right?.css,
     '$name-bottom': ?insets.bottom?.css,
     '$name-left': ?insets.left?.css,
+    ..._ends(name, insets),
   },
+};
+
+Map<String, String> _ends(String name, a.Insets insets) => {
+  '$name-inline-start': ?insets.start?.css,
+  '$name-inline-end': ?insets.end?.css,
 };
 
 String _rule(a.BoxLine line) => line.style == a.LineStyle.none
@@ -230,6 +239,9 @@ String _shade(a.Shade shade) => [
   _tone(shade.color),
 ].join(' ');
 
+String _textShade(a.Shade shade) =>
+    '${_dist(shade.x)} ${_dist(shade.y)} ${_dist(shade.blur)} ${_tone(shade.color)}';
+
 String _filter(a.BoxFilter filter) {
   final String parts = [
     if (filter.blur != 0) 'blur(${_dist(filter.blur)})',
@@ -327,6 +339,8 @@ Map<String, String> _declare(a.BoxStyle s) => {
   'right': ?s.right?.css,
   'bottom': ?s.bottom?.css,
   'left': ?s.left?.css,
+  'inset-inline-start': ?s.start?.css,
+  'inset-inline-end': ?s.end?.css,
   if (s.layer case final int layer) 'z-index': '$layer',
   'width': ?s.width?.css,
   'height': ?s.height?.css,
@@ -349,6 +363,8 @@ Map<String, String> _declare(a.BoxStyle s) => {
     'overscroll-behavior-x': holds ? 'contain' : 'auto',
   if (s.holdsScrollY case final bool holds)
     'overscroll-behavior-y': holds ? 'contain' : 'auto',
+  if (s.anchorsScroll case final bool anchors)
+    'overflow-anchor': anchors ? 'auto' : 'none',
   ..._sides('scroll-margin', s.scrollMargin),
   ..._sides('scroll-padding', s.scrollPadding),
   if (s.background case final a.Color color) 'background-color': _tone(color),
@@ -405,6 +421,8 @@ Map<String, String> _declare(a.BoxStyle s) => {
   'letter-spacing': ?s.tracking?.css,
   if (s.tabularFigures case final bool tabular)
     'font-variant-numeric': tabular ? 'tabular-nums' : 'normal',
+  if (s.textShadows case final List<a.Shade> shades)
+    'text-shadow': _series(shades.map(_textShade)),
   'text-align': ?s.textAlign?.name,
   'text-transform': ?s.textTransform?.name,
   // It also sets whether lines wrap at all, so white-space follows it.
@@ -438,6 +456,10 @@ Map<String, String> _declare(a.BoxStyle s) => {
       a.BoxCursor.normal => 'default',
       a.BoxCursor.notAllowed => 'not-allowed',
       a.BoxCursor.zoomIn => 'zoom-in',
+      a.BoxCursor.resizeColumn => 'col-resize',
+      a.BoxCursor.resizeRow => 'row-resize',
+      a.BoxCursor.resizeFalling => 'nwse-resize',
+      a.BoxCursor.resizeRising => 'nesw-resize',
       _ => cursor.name,
     },
   if (s.textPicking case final a.TextPicking picking) ...{
@@ -446,6 +468,8 @@ Map<String, String> _declare(a.BoxStyle s) => {
   },
   if (s.catchesPointer case final bool catches)
     'pointer-events': catches ? 'auto' : 'none',
+  if (s.keepsColors case final bool keeps)
+    'forced-color-adjust': keeps ? 'none' : 'auto',
   if (s.touchPanning case final a.TouchPanning panning)
     'touch-action': switch (panning) {
       a.TouchPanning.vertical => 'pan-y pinch-zoom',

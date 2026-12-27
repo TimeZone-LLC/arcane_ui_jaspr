@@ -526,6 +526,7 @@ Map<String, String> _pickerAttributes(
   final List<String> notes = [
     ...?scope?.describedByIds,
     if (trigger.note != null) ?noteId,
+    ?trigger.describedBy,
   ];
   return {
     ..._fieldAttributes(scope, trigger.id),
@@ -700,15 +701,22 @@ h.Component _pickerTrigger(
               if (!off) 'click': (_) => (toggle ?? control.onPressed)?.call(),
             },
             children: [
-              _el(
-                'span',
-                css: {
-                  'flex': '1 1 auto',
-                  if (control.empty) ..._hintInk(f),
-                  'overflow-wrap': 'anywhere',
-                },
-                children: [_triggerLabel(control)],
-              ),
+              if (control.empty)
+                _el(
+                  'span',
+                  css: {
+                    'flex': '1 1 auto',
+                    ..._hintInk(f),
+                    'overflow-wrap': 'anywhere',
+                  },
+                  children: [_triggerLabel(control)],
+                )
+              else
+                _oneLine(
+                  control.label!,
+                  words: _triggerLabel(control),
+                  css: const {'flex': '1 1 auto'},
+                ),
               if (f.classic && clear != null)
                 _el(
                   'span',

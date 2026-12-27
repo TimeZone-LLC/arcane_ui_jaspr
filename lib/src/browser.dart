@@ -6,9 +6,12 @@ import 'dart:js_interop_unsafe';
 
 import 'package:arcane_ui/arcane_ui.dart';
 import 'package:arcane_ui_jaspr/src/heading_fit.dart';
+import 'package:arcane_ui_jaspr/src/page_files.dart';
 import 'package:arcane_ui_jaspr/src/tab_rows.dart';
 import 'package:jaspr/client.dart' as h;
 import 'package:web/web.dart' as web;
+
+export 'package:arcane_ui_jaspr/src/dom_tools.dart' show isApple;
 
 // Pointer coordinates can be fractional under zoom and on scaled displays.
 extension type _Pointer(JSObject _) implements JSObject {
@@ -67,43 +70,10 @@ Future<Result<SharedFile>> _pick({
   final input = web.HTMLInputElement()..type = 'file';
   if (photo) input.accept = 'image/*';
   if (camera) input.setAttribute('capture', 'environment');
-  final result = Completer<Result<SharedFile>>();
-  void cancel() =>
-      result.complete(const Result.problem(ServiceStatus.cancelled));
-  input.onChange.first.then((_) {
-    if (result.isCompleted) return;
-    final file = input.files?.item(0);
-    if (file == null) {
-      cancel();
-      return;
-    }
-    Stream<List<int>> read() async* {
-      for (int i = 0; i < file.size; i += 65536) {
-        final chunk = await file.slice(i, i + 65536).arrayBuffer().toDart;
-        yield chunk.toDart.asUint8List();
-      }
-    }
-
-    result.complete(
-      Result.success(
-        SharedFile(
-          file.name,
-          file.size,
-          read,
-          mimeType: file.type,
-          handle: file,
-        ),
-      ),
-    );
-  });
-  input.addEventListener(
-    'cancel',
-    (() {
-      if (!result.isCompleted) cancel();
-    }).toJS,
-  );
-  input.click();
-  return result.future;
+  final Result<List<PageFile>> picked = await askFiles(input);
+  return picked.ok
+      ? Result.success(picked.value!.first)
+      : Result.problem(picked.status, picked.error);
 }
 
 Future<Result<T>> _attempt<T>(FutureOr<T> Function() action) async {
@@ -143,6 +113,13 @@ void writeValue(
   if (onlyIfEmpty && field.value.isNotEmpty) return;
   if (field.value != value) field.value = value;
 }
+
+/// What the field with this key shows, or null before it is there.
+String? shownText(h.GlobalKey field) => switch (field.currentContext) {
+  h.RenderObjectElement(renderObject: final h.DomRenderElement render) =>
+    _Editable(render.node).value,
+  _ => null,
+};
 
 String fieldText(h.BuildContext context) => _Editable(_element(context)!).value;
 
@@ -191,6 +168,12 @@ void focusEditor(h.BuildContext context) {
     return;
   }
   (target as web.HTMLElement).focus();
+}
+
+/// Gives the focus to a control that asks for it, but takes it from no field.
+void focusFirst(h.BuildContext context) {
+  if (web.document.activeElement?.matches('input,textarea') ?? false) return;
+  (_element(context) as web.HTMLElement?)?.focus();
 }
 
 /// What a server has sent and the next elements of [context] take over.
@@ -271,11 +254,12 @@ class RuleSheet {
 bool isOpen(h.BuildContext context) =>
     _element(context)?.hasAttribute('open') ?? false;
 
+/// Hears a key after everything on the page, open popups included.
 VoidCallback watchKeys(void Function(web.Event event) onKey) {
   final StreamSubscription<web.KeyboardEvent> keys = web
       .EventStreamProviders
       .keyDownEvent
-      .forTarget(web.document)
+      .forTarget(web.window)
       .listen(onKey);
   return keys.cancel;
 }
@@ -339,19 +323,12 @@ PlatformServices services() {
   if (web.window.isSecureContext && web.HTMLInputElement().has('capture')) {
     s.register(Operation.camera, (_) => _pick(photo: true, camera: true));
   }
-  s.register(
-    Operation.save,
-    (file) => _attempt<void>(() async {
-      final data = await file.bytes();
-      final name = safeName(file.name);
-      final url = web.URL.createObjectURL(web.Blob([data.toJS].toJS));
-      final link = web.HTMLAnchorElement()
-        ..download = name
-        ..href = url;
-      link.click();
-      Timer(const Duration(seconds: 1), () => web.URL.revokeObjectURL(url));
-    }),
-  );
+  s.register(Operation.save, (file) => _attempt<void>(() => download(file)));
+  s.register(Files.saving, (file) => _attempt<void>(() => download(file)));
+  s.register(Files.choosing, chooseFiles);
+  if (choosesFolders) {
+    s.register(Files.choosingFolder, (_) => chooseFolder());
+  }
   if (web.window.isSecureContext && web.window.has('caches')) {
     JSString key(String name) =>
         '/__arcane_files__/${Uri.encodeComponent(safeName(name))}'.toJS;
@@ -1110,6 +1087,9 @@ class PanelController {
   web.HTMLDialogElement? _dialog;
   web.HTMLElement? _trigger;
   Panel? _panel;
+
+  /// Whether the browser shows the dialog.
+  bool get shows => _dialog != null;
   late final _outside = ((web.Event event) {
     final panel = _panel;
     final target = event.target;
@@ -1125,8 +1105,6 @@ class PanelController {
   void sync(h.BuildContext context, Panel panel) {
     final dialog = _element(context) as web.HTMLDialogElement?;
     if (dialog == null) return;
-    // Jaspr may reconcile away the browser-managed open attribute.
-    if (_dialog == dialog && !dialog.open) dialog.open = true;
     if (!panel.isOpen) {
       close(panel);
       return;
@@ -1158,13 +1136,13 @@ class PanelController {
   }
 
   /// A title bar puts its close button first, but a reader starts in the
-  /// contents. A control out of sight would scroll the first lines away.
+  /// contents, and at the chosen one of several tabs. A control out of sight
+  /// would scroll the first lines away.
   void _enter(web.HTMLDialogElement dialog) {
-    if (web.document.activeElement?.matches('[data-panel-close]') != true) {
-      return;
-    }
+    const String passed = '[data-panel-close],[tabindex="-1"]:not([autofocus])';
+    if (web.document.activeElement?.matches(passed) != true) return;
     final web.HTMLElement? first = dialog.querySelector(
-      ':is($_controls):not([data-panel-close])',
+      ':is($_controls):not($passed)',
     ) as web.HTMLElement?;
     if (first != null &&
         first.getBoundingClientRect().bottom <=
@@ -1241,6 +1219,9 @@ VoidCallback sampleSignal(
 }
 
 h.Component multilineText(String value) => h.Component.text(value);
+
+/// Whether the main pointer can rest over a control, as a mouse does.
+bool get hovers => web.window.matchMedia('(hover:hover)').matches;
 
 /// Whether a submenu opens beside its row: a mouse, and room for two panels.
 bool cascadesMenus() =>
@@ -1367,6 +1348,21 @@ void focusField(web.Event event) {
   return (x: pointer.clientX - rect.left, y: pointer.clientY - rect.top);
 }
 
+/// Where a [spot] of the window is from the trigger of a menu.
+({double x, double y})? spotIn(h.BuildContext context, PointerSpot spot) {
+  final web.DOMRect rect = _element(context)!.firstElementChild!
+      .getBoundingClientRect();
+  return (x: spot.x - rect.left, y: spot.y - rect.top);
+}
+
+/// Gives the focus back to what has it now, or null if nothing does.
+VoidCallback? heldFocus() {
+  final web.Element? held = web.document.activeElement;
+  if (held == null || held == web.document.body) return null;
+  return () =>
+      (held as web.HTMLElement).focus(web.FocusOptions(preventScroll: true));
+}
+
 /// The size of the open popup [id]. A render writes the whole style attribute,
 /// and a popup without its measured height loses its scroll offset.
 Map<String, String> popupSize(String id, {bool fitted = false}) {
@@ -1385,6 +1381,9 @@ Map<String, String> popupSize(String id, {bool fitted = false}) {
         name: value,
   };
 }
+
+/// The open popups that Escape closes, the last one on top.
+final List<Object> _popups = [];
 
 /// The popover remains in the themed subtree while painting above clipping
 /// ancestors. Track scroll containers as well as viewport and content changes.
@@ -1407,7 +1406,10 @@ VoidCallback anchorMenu(
               ? root.querySelector('[data-date-trigger]')
               : combo
               ? root.querySelector('[data-combobox-trigger]')
-              : root.firstElementChild)
+              // The hint of a trigger is drawn around it.
+              : root.querySelector(
+                  ':scope>:not([data-hinted]),:scope>[data-hinted]>*',
+                ))
           as web.HTMLElement;
   // A hint may tell why its button is disabled.
   final String blocked =
@@ -1563,14 +1565,20 @@ VoidCallback anchorMenu(
     };
     final limit = rows != null && height > rows + 16 ? rows : height - 16;
     popup.style.maxHeight = '${available.clamp(48, limit < 48 ? 48 : limit)}px';
+    final bool mirrored = button.matches(':dir(rtl)');
     final left = origin != null
-        ? rect.left + origin.x + nudge
+        ? rect.left +
+              origin.x +
+              (mirrored == (alignment == DropdownAlignment.right)
+                  ? nudge
+                  : -popup.offsetWidth - nudge)
         : switch (alignment) {
-            DropdownAlignment.left when button.matches(':dir(rtl)') =>
+            DropdownAlignment.left when mirrored =>
               (resting?.right ?? rect.right) - popup.offsetWidth + inset,
             DropdownAlignment.left => (resting?.left ?? rect.left) - inset,
             DropdownAlignment.center =>
               rect.left + (rect.width - popup.offsetWidth) / 2,
+            DropdownAlignment.right when mirrored => rect.left,
             DropdownAlignment.right => rect.right - popup.offsetWidth,
           };
     final top = above
@@ -1694,16 +1702,24 @@ VoidCallback anchorMenu(
       }
     }
   }).toJS;
+  final Object turn = Object();
+  final bool hint = floating?.triggerType == FloatingTrigger.hover;
   final escape = ((web.KeyboardEvent event) {
-    if (!disposed &&
-        !event.defaultPrevented &&
-        event.key == 'Escape' &&
-        onEscape != null) {
-      event.preventDefault();
-      onEscape();
+    if (disposed || event.defaultPrevented || event.key != 'Escape') return;
+    if (event.currentTarget != root) {
+      // A hint under the pointer goes too, and the key goes on to the page.
+      if (hint) return onEscape!();
+      if (!identical(_popups.lastOrNull, turn)) return;
     }
+    event.preventDefault();
+    onEscape!();
   }).toJS;
-  if (onEscape != null) web.document.addEventListener('keydown', escape);
+  if (onEscape != null) {
+    if (!hint) _popups.add(turn);
+    // A dialog around the popup takes the key before the page hears it.
+    root.addEventListener('keydown', escape);
+    web.document.addEventListener('keydown', escape);
+  }
   web.document.addEventListener('pointerdown', outside, true.toJS);
   web.document.addEventListener('focusin', outside, true.toJS);
   web.document.addEventListener('scroll', move, true.toJS);
@@ -1717,7 +1733,9 @@ VoidCallback anchorMenu(
       web.window.cancelAnimationFrame(placementFrame!);
     }
     fieldsets.disconnect();
-    if (onEscape != null) web.document.removeEventListener('keydown', escape);
+    _popups.remove(turn);
+    root.removeEventListener('keydown', escape);
+    web.document.removeEventListener('keydown', escape);
     web.document.removeEventListener('pointerdown', outside, true.toJS);
     web.document.removeEventListener('focusin', outside, true.toJS);
     web.document.removeEventListener('scroll', move, true.toJS);
@@ -1794,8 +1812,17 @@ VoidCallback rememberScroll(h.BuildContext context, String id) {
 
 void focusFloating(h.BuildContext context, bool popup) {
   final root = _element(context);
-  final selector = popup ? '[popover]' : 'button,[tabindex]';
+  final selector = popup ? ':scope>[popover]' : 'button,[tabindex]';
   (root?.querySelector(selector) as web.HTMLElement?)?.focus();
+}
+
+/// Gives the focus back to the trigger of a popup that goes away with it.
+void leaveFloating(h.BuildContext context) {
+  final web.Element? popup = _element(context)
+      ?.querySelector(':scope > [popover]');
+  if (popup?.contains(web.document.activeElement) ?? false) {
+    focusFloating(context, false);
+  }
 }
 
 void paintCarousel(h.BuildContext context, CarouselTrack track) {

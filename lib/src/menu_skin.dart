@@ -254,9 +254,9 @@ const _menuSkinCss =
 }
 /* The keys of a row are quiet until it lights. */
 .arcane-ui [data-menu-style] kbd{color:var(--muted)}
-.arcane-ui [data-menu-style] > [data-menu-index]:not(:disabled):is($_lit,[aria-expanded=true]) kbd{color:inherit!important}
+.arcane-ui [data-menu-style] > [data-menu-index]:not(:disabled,[aria-disabled=true]):is($_lit,[aria-expanded=true]) kbd{color:inherit!important}
 .arcane-ui [data-menu-style=shadcn] :is(small,kbd){font-size:.75rem!important;line-height:1rem}
-.arcane-ui [data-menu-style=shadcn] > [data-menu-index]:not([data-menu-destructive],[aria-checked],[aria-selected],[aria-expanded=true],:disabled,:hover,:focus-visible)>span[aria-hidden]{color:var(--muted)}
+.arcane-ui [data-menu-style=shadcn] > [data-menu-index]:not([data-menu-destructive],[aria-checked],[aria-selected],[aria-expanded=true],:disabled,[aria-disabled=true],:hover,:focus-visible)>span[aria-hidden]{color:var(--muted)}
 .arcane-ui [data-menu-style=shadcn] > [data-menu-index]:focus-visible{outline:1px solid var(--ring);outline-offset:-1px}
 .arcane-ui [data-menu-style=shadcn] kbd{margin-inline-start:12px}
 .arcane-ui [data-menu-style] > [data-menu-index]{
@@ -265,7 +265,7 @@ const _menuSkinCss =
 }
 /* The pointer takes focus along, so a row it rests on goes dark once the arrow
    keys move on. */
-.arcane-ui [data-menu-hover] > [data-menu-index]:not(:disabled,[disabled])$_lit {
+.arcane-ui [data-menu-hover] > [data-menu-index]:not(:disabled,[disabled],[aria-disabled=true])$_lit {
   background:var(--menu-hover)!important;color:var(--menu-hover-ink)!important
 }
 /* The row of an open submenu. */
@@ -283,11 +283,13 @@ const _menuSkinCss =
 .arcane-ui [data-menu-style=minimalism] kbd{margin-inline-start:.75rem}
 .arcane-ui [data-menu-style=minimalism] :is(kbd,small){font-size:.75rem!important}
 .arcane-ui [data-menu-style=minimalism] > [data-menu-index]$_lit small{color:inherit!important}
-.arcane-ui [data-menu-style=minimalism] > [data-menu-destructive]:not(:disabled)$_lit{
+.arcane-ui [data-menu-style=minimalism] > [data-menu-destructive]:not(:disabled,[aria-disabled=true])$_lit{
   background:var(--menu-danger)!important;color:var(--menu-danger-ink)!important
 }
-.arcane-ui :is([data-menu-style=shadcn],[data-menu-style=neon]) > [data-menu-destructive]:not(:disabled)$_lit{
+.arcane-ui :is([data-menu-style=shadcn],[data-menu-style=neon]) > [data-menu-destructive]:not(:disabled,[aria-disabled=true])$_lit{
   background:color-mix(in srgb,var(--menu-danger) var(--menu-danger-mix,10%),transparent)!important;
   color:var(--menu-danger)!important
 }
+/* An item that is off only shows the ring of the keyboard. */
+.arcane-ui [data-menu-style] > [data-menu-index][aria-disabled=true]:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
 ''';

@@ -5,7 +5,14 @@ class _Menu extends h.StatefulComponent {
   final _Host host;
   final a.ArcaneTheme theme;
   final _SelectField? field;
-  const _Menu(this.menu, this.host, this.theme, {this.field});
+  final Map<String, String> keyNames;
+  const _Menu(
+    this.menu,
+    this.host,
+    this.theme, {
+    this.field,
+    this.keyNames = const {},
+  });
 
   @override
   h.State<_Menu> createState() => _MenuState();
@@ -20,6 +27,9 @@ class _MenuState extends h.State<_Menu> {
       (component.menu.isOpen ?? component.menu.initiallyOpen) &&
       component.menu.enabled;
   a.VoidCallback? detach;
+
+  /// Gives the focus back after a menu that hangs away from its trigger.
+  a.VoidCallback? refocus;
   Timer? hold;
   bool held = false;
   bool invalidSelection = false;
@@ -95,8 +105,12 @@ class _MenuState extends h.State<_Menu> {
     super.initState();
     if (!open) return;
     cascade = browser.cascadesMenus();
+    hang();
     sync();
   }
+
+  void hang() =>
+      refocus = component.menu.at == null ? null : browser.heldFocus();
 
   @override
   void didUpdateComponent(_Menu oldComponent) {
@@ -117,6 +131,7 @@ class _MenuState extends h.State<_Menu> {
       active = null;
       origin = null;
       cascade = browser.cascadesMenus();
+      hang();
       if (open) sync();
       return;
     }
@@ -129,7 +144,7 @@ class _MenuState extends h.State<_Menu> {
     final lostChoice =
         index != null &&
         index >= 0 &&
-        (index >= level.length || !level[index].enabled);
+        (index >= level.length || !level[index].reachable);
     final realign = component.menu.alignment != oldComponent.menu.alignment;
     if (realign) {
       detach?.call();
@@ -152,11 +167,15 @@ class _MenuState extends h.State<_Menu> {
     context.binding.addPostFrameCallback(() {
       if (!mounted || !open) return;
       if (detach == null) {
+        if (component.menu.at case final a.PointerSpot at?) {
+          origin = browser.spotIn(context, at);
+        }
         final cleanup = browser.anchorMenu(
           context,
           component.menu.alignment,
           () => close(restore: false),
           origin: origin,
+          onEscape: back,
         );
         // Placement can synchronously dismiss an offscreen or disabled trigger.
         if (!open) {
@@ -166,19 +185,16 @@ class _MenuState extends h.State<_Menu> {
         detach = cleanup;
       }
       final entries = items;
-      final selected = component.menu.triggerLabel == null
-          ? -1
-          : entries.indexWhere(
-              (item) =>
-                  item is a.MenuItemRadio && item.selected && item.enabled,
-            );
+      final selected = entries.indexWhere(
+        (item) => item is a.MenuItemRadio && item.selected && item.reachable,
+      );
       final target =
           index ??
           (last
-              ? entries.lastIndexWhere((item) => item.enabled)
+              ? entries.lastIndexWhere((item) => item.reachable)
               : selected >= 0
               ? selected
-              : entries.indexWhere((item) => item.enabled));
+              : entries.indexWhere((item) => item.reachable));
       browser.focusMenu(context, target, level: reached, fromTop: !cascade);
     });
   }
@@ -214,6 +230,7 @@ class _MenuState extends h.State<_Menu> {
     detach?.call();
     detach = null;
     origin = position;
+    refocus = null;
     setState(() {
       open = true;
       cascade = browser.cascadesMenus();
@@ -227,7 +244,13 @@ class _MenuState extends h.State<_Menu> {
     if (!open || !mounted) return;
     detach?.call();
     detach = null;
-    if (restore) browser.focusMenu(context, null);
+    if (restore) {
+      if (refocus case final a.VoidCallback refocus?) {
+        refocus();
+      } else {
+        browser.focusMenu(context, null);
+      }
+    }
     setState(() {
       open = false;
       fold(0);
@@ -311,7 +334,7 @@ class _MenuState extends h.State<_Menu> {
     final indices = [
       if (!cascade && depth > 0) -1,
       for (final (i, item) in entries.indexed)
-        if (item.enabled) i,
+        if (item.reachable) i,
     ];
     if (indices.isEmpty) return;
     final at = indices.indexOf(from);
@@ -380,12 +403,13 @@ class _MenuState extends h.State<_Menu> {
       a.MenuItemRadio() => item.selected,
       _ => null,
     };
-    final shortcut = switch (item) {
-      a.MenuItemCheckbox(:final shortcut) ||
-      a.MenuItemAction(:final shortcut) => shortcut,
-      _ => null,
-    };
-    final description = item is a.MenuItemAction ? item.description : null;
+    final String? shortcut = keysOnDevice(
+      item.shortcut,
+      apple: browser.isApple,
+      hovers: browser.hovers,
+      names: component.keyNames,
+    );
+    final String? description = item.description;
     final backButton = index < 0;
     final uri = item is a.MenuItemAction ? item.destination : null;
     final navigate = item is a.MenuItemAction ? item.onNavigate : null;
@@ -408,12 +432,13 @@ class _MenuState extends h.State<_Menu> {
         },
         'aria-label': item.label,
         'tabindex':
-            item.enabled && active == index && (!cascade || reached == depth)
+            item.reachable && active == index && (!cascade || reached == depth)
             ? '0'
             : '-1',
         'data-menu-index': '$index',
         if (destructive) 'data-menu-destructive': '',
-        if (!item.enabled) 'disabled': '',
+        if (!item.enabled)
+          if (item.reachable) 'aria-disabled': 'true' else 'disabled': '',
         if (item is a.MenuItemSubmenu) ...{
           'aria-haspopup': 'menu',
           if (cascade) 'aria-expanded': '${leadsOn(item, depth)}',
@@ -541,7 +566,8 @@ class _MenuState extends h.State<_Menu> {
                 css: {
                   'display': 'block',
                   'font-weight': '400',
-                  'color': 'var(--muted)',
+                  // The whole row is pale already.
+                  'color': item.enabled ? 'var(--muted)' : 'inherit',
                 },
                 children: [text(description)],
               ),
@@ -553,7 +579,7 @@ class _MenuState extends h.State<_Menu> {
             css: {
               'font-family': 'var(--font-control)',
               'font-size': '.8em',
-              'max-width': '42%',
+              'max-width': '60%',
               'overflow-wrap': 'anywhere',
               ...?skin?.shortcut,
             },
@@ -602,6 +628,7 @@ class _MenuState extends h.State<_Menu> {
         menu.width == null &&
         !contextual &&
         !menu.inMenubar &&
+        menu.at == null &&
         !ascii &&
         style != a.ButtonStyleId.minimalism &&
         style != a.ButtonStyleId.shadcn;
@@ -722,6 +749,8 @@ class _MenuState extends h.State<_Menu> {
         },
         css: {
           'position': 'fixed',
+          // The trigger may only show under the pointer.
+          'visibility': 'visible',
           'right': 'auto',
           'bottom': 'auto',
           'z-index': '1000',
@@ -773,7 +802,9 @@ class _MenuState extends h.State<_Menu> {
               skin,
               -1,
               a.MenuItemAction(
-                label: 'Back to ${depth > 1 ? parents[depth - 2].label : name}',
+                label:
+                    parent.backLabel ??
+                    'Back to ${depth > 1 ? parents[depth - 2].label : name}',
                 onSelect: back,
               ),
               depth,
@@ -792,6 +823,18 @@ class _MenuState extends h.State<_Menu> {
       );
     }
 
+    final a.Widget? trigger = menu.trigger;
+    if (trigger == null) {
+      return _el(
+        'div',
+        // In the window at any scroll offset, or the menu would close at once.
+        css: const {'position': 'fixed', 'top': '50%', 'left': '0'},
+        children: [
+          _el('span', attrs: const {'aria-hidden': 'true'}),
+          if (open) panel(cascade ? 0 : path.length),
+        ],
+      );
+    }
     return _el(
       'div',
       css: {
@@ -799,7 +842,7 @@ class _MenuState extends h.State<_Menu> {
             ? '100%'
             : anchored
             ? 'auto'
-            : contextual && menu.trigger is! a.Button
+            : contextual && trigger is! a.Button
             ? 'auto'
             : 'fit-content',
         'max-width': '100%',
@@ -848,14 +891,14 @@ class _MenuState extends h.State<_Menu> {
               ...events,
               if (menu.enabled) 'click': (_) => open ? close() : show(),
             },
-            children: [component.host.render(menu.trigger)],
+            children: [component.host.render(trigger)],
           )
-        else if (contextual && menu.trigger is! a.Button)
+        else if (contextual && trigger is! a.Button)
           _el(
             'div',
             attrs: {...attributes, if (menu.enabled) 'tabindex': '0'},
             events: events,
-            children: [component.host.render(menu.trigger)],
+            children: [component.host.render(trigger)],
           )
         else
           _button(
@@ -866,6 +909,7 @@ class _MenuState extends h.State<_Menu> {
             location: destination,
             attributes: {
               ...attributes,
+              'title': ?menu.triggerHint,
               if (menu.inMenubar)
                 'data-menubar-trigger':
                     _menuFamily(component.theme)?.name ?? '',

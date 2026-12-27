@@ -90,7 +90,9 @@ StyledBox block(
   double height = 100,
   List<Widget> children = const [],
   List<BoxStyle> styles = const [],
+  Key? key,
 }) => StyledBox(
+  key: key,
   id: id,
   styles: [
     BoxStyle(height: Length.px(height)),

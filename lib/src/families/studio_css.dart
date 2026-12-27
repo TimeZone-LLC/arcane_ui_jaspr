@@ -26,6 +26,14 @@ const String _studioCss =
   background-color:var(--button-held-fill)!important;color:var(--button-held-ink)!important
 }
 
+/* What opens over the page appears. */
+@keyframes arcane-float-enter{from{opacity:0}}
+@media(prefers-reduced-motion:no-preference){
+  .arcane-ui [popover]:is([data-tip=studio],[data-floating-style=studio],[data-menu-style=studio],[data-date-popup=studio]){
+    animation:arcane-float-enter var(--transition-slow)
+  }
+}
+
 /* The switch that names both of its states. */
 .arcane-ui [data-switch]{
   --tall:max(var(--c-h),min(var(--touch),36px));
@@ -86,7 +94,12 @@ $_studioFields[aria-invalid=true]:focus-visible,.arcane-ui [data-frame=studio]:h
 }
 /* iOS zooms into an editor with smaller type. */
 @media(pointer:coarse){
-  $_studioFields,.arcane-ui :is([data-frame=studio],[data-menu-style=studio],[data-command-style=studio]) input{font-size:1rem!important}
+  $_studioFields,.arcane-ui :is([data-frame=studio],[data-menu-style=studio],[data-command-style=studio]) input,
+  /* The controls beside it keep up. The foot of a page and a message hold no editor. */
+  .arcane-ui :is([data-button-style=studio],[data-toggle=studio],[data-switch]>[data-half]):not(:is(footer,[data-alert],[role=alert],[role=status]) *){font-size:1rem!important}
+  /* The frame of a finger is high, so its words are not smaller than those before it. */
+  .arcane-ui :is([data-alert],[role=alert],[role=status]) [data-button-style=studio]{font-size:inherit!important}
+  .arcane-ui [data-menu-style=studio] [role=option]{font-size:1rem!important}
 }
 
 /* Bars of tabs stand on one rule. The current tab opens to the page. */
@@ -142,7 +155,7 @@ $_studioFields[aria-invalid=true]:focus-visible,.arcane-ui [data-frame=studio]:h
 .arcane-ui [data-menu-style=studio] small{font-size:var(--note-size);line-height:1rem}
 /* The row with the keyboard is blue, the row under the pointer grey. */
 .arcane-ui [data-menu-style=studio] kbd{margin-inline-start:16px}
-.arcane-ui [data-menu-style=studio]>[data-menu-index]:not(:disabled)$_lit small{color:inherit!important}
+.arcane-ui [data-menu-style=studio]>[data-menu-index]:not(:disabled,[aria-disabled=true])$_lit small{color:inherit!important}
 .arcane-ui [data-menu-style=studio]>[data-menu-destructive]{
   --menu-hover:color-mix(in srgb,var(--menu-danger) 16%,transparent);--menu-hover-ink:var(--menu-danger)
 }
@@ -213,6 +226,7 @@ $_studioFields[aria-invalid=true]:focus-visible,.arcane-ui [data-frame=studio]:h
 .arcane-ui [data-panel-style=studio]>[data-panel-note]{padding:8px 12px 0;color:var(--muted);font-size:var(--note-size)}
 .arcane-ui [data-panel-style=studio][data-panel-kind]>[data-panel-body]{padding:12px}
 .arcane-ui [data-panel-style=studio]>:is([data-panel-actions],[data-panel-footer]){margin:0;padding:8px 12px;gap:6px;border-top:1px solid var(--panel-edge)}
+.arcane-ui [data-panel-style=studio]>:is([data-panel-title],[data-panel-header])+:is([data-panel-actions],[data-panel-footer]){border-top:0}
 .arcane-ui [data-panel-style=studio]>[data-sheet-handle]{height:3px;width:32px;margin:6px auto 3px;border-radius:2px}
 .arcane-ui [data-panel-style=studio][data-panel-prompt]>[data-panel-body]{
   flex-direction:row;align-items:flex-start;gap:10px;text-align:start;font-size:inherit;line-height:inherit

@@ -2,16 +2,23 @@ import 'dart:js_interop';
 import 'dart:math' as math;
 
 import 'package:arcane_ui/arcane_ui.dart';
-import 'package:arcane_ui_jaspr/src/dom_tools.dart';
+import 'package:arcane_ui_jaspr/src/dom_tools.dart' as dom show isApple;
+import 'package:arcane_ui_jaspr/src/dom_tools.dart' hide isApple;
+import 'package:arcane_ui_jaspr/src/page_files.dart';
 import 'package:arcane_ui_jaspr/src/page_routes.dart';
+import 'package:arcane_ui_jaspr/src/tab_stops.dart';
 import 'package:jaspr/jaspr.dart' as h;
 import 'package:web/web.dart' as web;
 
 export 'package:arcane_ui_jaspr/src/box_drag.dart' show pointerEvents;
+export 'package:arcane_ui_jaspr/src/menu_ask.dart' show askByKey, menuEvents;
+export 'package:arcane_ui_jaspr/src/dom_tools.dart'
+    show isApple, isCovered, keepSpaceDown, placeOf, takesText;
 
 /// The browser window around a [StyledPage].
 class HostWindow implements PageWindow {
   final h.AppBinding _binding;
+  final VoidCallback _endTabs = leadTabs();
   HostWindow(this._binding);
 
   PageSteps? _steps;
@@ -28,6 +35,7 @@ class HostWindow implements PageWindow {
   }
 
   void dispose() {
+    _endTabs();
     route(null);
     holdScroll(false);
   }
@@ -56,6 +64,9 @@ class HostWindow implements PageWindow {
   bool get hovers => web.window.matchMedia('(hover:hover)').matches;
 
   @override
+  bool get isApple => dom.isApple;
+
+  @override
   late final PageScroll scroll = _Scroll(
     web.document.scrollingElement ?? web.document.documentElement!,
     web.window,
@@ -65,6 +76,22 @@ class HostWindow implements PageWindow {
   PageScroll? scrollOf(String id) {
     final web.HTMLElement? box = _laidOut(id);
     return box == null ? null : _Scroll(box, box);
+  }
+
+  @override
+  PageScroll scrollAround(String id) {
+    web.Element? box = _find(id)?.parentElement;
+    while (box != null && box != web.document.body) {
+      if (box.scrollHeight > box.clientHeight &&
+          const {
+            'auto',
+            'scroll',
+          }.contains(web.window.getComputedStyle(box).overflowY)) {
+        return _Scroll(box, box);
+      }
+      box = box.parentElement;
+    }
+    return scroll;
   }
 
   @override
@@ -86,16 +113,16 @@ class HostWindow implements PageWindow {
       );
 
   @override
-  VoidCallback watch(String id, ValueChanged<bool> onSight) {
-    final web.HTMLElement? box = _find(id);
-    if (box == null) return () {};
-    final web.IntersectionObserver observer = web.IntersectionObserver(
-      ((JSArray<web.IntersectionObserverEntry> entries, JSAny _) => onSight(
-        entries.toDart.last.isIntersecting,
-      )).toJS,
-    )..observe(box);
-    return () => observer.disconnect();
-  }
+  VoidCallback watch(String id, ValueChanged<bool> onSight) =>
+      _Following(id, (box, told) {
+        final web.IntersectionObserver observer = web.IntersectionObserver(
+          ((JSArray<web.IntersectionObserverEntry> entries, JSAny _) {
+            told();
+            onSight(entries.toDart.last.isIntersecting);
+          }).toJS,
+        )..observe(box);
+        return () => observer.disconnect();
+      }).end;
 
   /// Those who hear the keys of the page, in the order in which they came.
   final List<KeyHandler> keys = [];
@@ -113,6 +140,10 @@ class HostWindow implements PageWindow {
         active != web.document.body &&
         active != web.document.documentElement;
   }
+
+  @override
+  bool holdsFocus(String id) =>
+      _find(id)?.contains(web.document.activeElement) ?? false;
 
   @override
   bool get showsFocus =>
@@ -212,6 +243,32 @@ class HostWindow implements PageWindow {
       listen(web.window, 'resize', (_) => callback());
 
   @override
+  VoidCallback onSize(String id, VoidCallback callback) =>
+      _Following(id, (box, told) {
+        final web.ResizeObserver observer = web.ResizeObserver(
+          ((JSAny _, JSAny _) {
+            told();
+            callback();
+          }).toJS,
+        )..observe(box);
+        return () => observer.disconnect();
+      }).end;
+
+  @override
+  late final PageFullScreen fullScreen = web.document.fullscreenEnabled
+      ? const _FullScreen()
+      : const NoFullScreen();
+
+  @override
+  bool get takesFiles => hovers;
+
+  @override
+  VoidCallback onFiles({
+    required ValueChanged<bool> onHover,
+    required ValueChanged<List<PageFile>> onDrop,
+  }) => followFiles(onHover: onHover, onDrop: onDrop);
+
+  @override
   Future<bool> copy(String text) async {
     try {
       await web.window.navigator.clipboard.writeText(text).toDart;
@@ -241,6 +298,88 @@ class HostWindow implements PageWindow {
   }
 }
 
+/// Follows a box by its id: one that is still to come, and the next one of the
+/// same id after that.
+class _Following {
+  final String id;
+
+  /// Observes a box, and calls `told` for whatever the browser reports of it.
+  /// The result ends that.
+  final VoidCallback Function(web.HTMLElement box, VoidCallback told) observe;
+  VoidCallback? _stop;
+  _Following(this.id, this.observe) {
+    _look();
+  }
+
+  void end() {
+    _stop?.call();
+    _stop = null;
+  }
+
+  void _look() {
+    final web.HTMLElement? box = HostWindow._find(id);
+    if (box == null) return _wait();
+    _stop = observe(box, () {
+      // An observer reports a box a last time as it leaves the page.
+      if (box.isConnected) return;
+      end();
+      _look();
+    });
+  }
+
+  void _wait() {
+    final web.MutationObserver observer = web.MutationObserver(
+      ((JSAny _, JSAny _) {
+        if (HostWindow._find(id) == null) return;
+        end();
+        _look();
+      }).toJS,
+    );
+    observer.observe(
+      web.document,
+      web.MutationObserverInit(
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['id'.toJS].toJS,
+      ),
+    );
+    _stop = () => observer.disconnect();
+  }
+}
+
+class _FullScreen implements PageFullScreen {
+  const _FullScreen();
+
+  @override
+  bool get isSupported => true;
+
+  @override
+  String? get box => web.document.fullscreenElement?.id;
+
+  @override
+  Future<bool> enter(String id) async {
+    final web.HTMLElement? box = HostWindow._find(id);
+    if (box == null) return false;
+    try {
+      await box.requestFullscreen().toDart;
+      return true;
+    } on Object {
+      return false;
+    }
+  }
+
+  @override
+  Future<void> leave() async {
+    if (web.document.fullscreenElement == null) return;
+    await web.document.exitFullscreen().toDart;
+  }
+
+  @override
+  VoidCallback follow(VoidCallback onChange) =>
+      listen(web.document, 'fullscreenchange', (_) => onChange());
+}
+
 class _Scroll implements PageScroll {
   final web.Element _box;
 
@@ -260,6 +399,18 @@ class _Scroll implements PageScroll {
   double get width => _box.clientWidth.toDouble();
   @override
   double get height => _box.clientHeight.toDouble();
+
+  @override
+  BoxArea get area {
+    if (_source == web.window) return BoxArea(0, 0, width, height);
+    final web.DOMRect box = _box.getBoundingClientRect();
+    return BoxArea(
+      box.left + _box.clientLeft,
+      box.top + _box.clientTop,
+      width,
+      height,
+    );
+  }
 
   @override
   void moveTo({double? x, double? y, bool smooth = false}) {

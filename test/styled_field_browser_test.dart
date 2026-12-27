@@ -234,10 +234,88 @@ void main() {
     );
     _field().focus();
     _field().setSelectionRange(2, 2);
-    await _type('x');
-    expect(_field().value, '1234');
-    expect(_field().selectionEnd, 2);
+    await _type('5x');
+    expect(_field().value, '12534');
+    expect(_field().selectionEnd, 3);
     set(() => text = '');
+    await pumpEventQueue();
+    expect(_field().value, '');
+  });
+
+  testClient('a text that the app refuses goes once the field is left', (
+    tester,
+  ) async {
+    late final void Function(VoidCallback) set;
+    set = await _show(
+      tester,
+      () => StyledField(id: 'field', value: '12', onChanged: (_) => set(() {})),
+    );
+    _field().focus();
+    await _type('x');
+    expect(_field().value, contains('x'));
+    _field().blur();
+    set(() {});
+    await pumpEventQueue();
+    expect(_field().value, '12');
+  });
+
+  testClient('a build with the older text leaves what is typed alone', (
+    tester,
+  ) async {
+    String text = 'a';
+    final List<String> heard = [];
+    final void Function(VoidCallback) set = await _show(
+      tester,
+      () => StyledField(id: 'field', value: text, onChanged: heard.add),
+    );
+    _field().focus();
+    _field().setSelectionRange(1, 1);
+    await _type('b');
+    await _type('c');
+    set(() {});
+    await pumpEventQueue();
+    expect(_field().value, 'abc');
+    // A server that answers one key late.
+    set(() => text = 'ab');
+    await pumpEventQueue();
+    expect(_field().value, 'abc');
+    expect(_field().selectionEnd, 3);
+    set(() => text = 'Undone');
+    await pumpEventQueue();
+    expect(_field().value, 'Undone');
+    expect(heard, ['ab', 'abc']);
+  });
+
+  testClient('a text that the app did not take goes once the focus has', (
+    tester,
+  ) async {
+    final void Function(VoidCallback) set = await _show(
+      tester,
+      () => StyledField(id: 'field', value: 'a', onChanged: (_) {}),
+    );
+    _field().focus();
+    await _type('b');
+    _field().blur();
+    set(() {});
+    await pumpEventQueue();
+    expect(_field().value, 'a');
+  });
+
+  testClient('a field that hands its text in can be emptied', (tester) async {
+    String text = '';
+    late void Function(VoidCallback) set;
+    set = await _show(
+      tester,
+      () => StyledField(
+        id: 'field',
+        value: text,
+        onChanged: (next) => text = next,
+        onSubmitted: (_) => set(() => text = ''),
+      ),
+    );
+    _field().focus();
+    await _type('hello');
+    _key(_field(), 'Enter');
     await pumpEventQueue();
     expect(_field().value, '');
   });

@@ -310,7 +310,8 @@ class _StyleScope extends h.InheritedComponent {
 class _ThemeRoot extends h.StatefulComponent {
   final a.ButtonStyleId family;
   final String page;
-  final h.Component Function(List<h.Component> sheets) element;
+  final h.Component Function(List<h.Component> sheets, a.ArcaneTheme? around)
+  element;
   const _ThemeRoot(this.family, this.page, this.element);
 
   @override
@@ -318,9 +319,15 @@ class _ThemeRoot extends h.StatefulComponent {
 }
 
 class _ThemeRootState extends h.State<_ThemeRoot> {
-  late final bool nested =
-      h.InheritedModel.inheritFrom<HostScope>(context, aspect: a.Theme)?.value
-          is a.Theme;
+  /// The theme of the page, where this one is for a part of it.
+  a.ArcaneTheme? get around => switch (h.InheritedModel.inheritFrom<HostScope>(
+    context,
+    aspect: a.Theme,
+  )?.value) {
+    a.Theme(:final a.ArcaneTheme data) => data,
+    _ => null,
+  };
+  late final bool nested = around != null;
   late final _Styles? shared = context
       .dependOnInheritedComponentOfExactType<_StyleScope>()
       ?.styles;
@@ -363,5 +370,5 @@ class _ThemeRootState extends h.State<_ThemeRoot> {
         ),
       _styleSheet(component.page),
     ],
-  ]);
+  ], around);
 }

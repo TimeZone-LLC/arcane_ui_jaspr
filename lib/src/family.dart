@@ -58,6 +58,10 @@ final class _PartLook {
 /// Those fields are required, so a family cannot leave one to the browser.
 final class _FamilyLook {
   final _Paint selection, autofill;
+
+  /// Selected text, if it keeps close to the ink around it. Letters that lie in
+  /// a layer over their field are never dyed by a selection.
+  final _Paint? marked;
   final String caret, backdrop;
 
   /// Shadow that stands for the sheet under a dialog.
@@ -70,6 +74,7 @@ final class _FamilyLook {
   final Map<String, String> art;
   const _FamilyLook({
     required this.selection,
+    this.marked,
     required this.autofill,
     required this.caret,
     required this.backdrop,
@@ -102,6 +107,10 @@ final class _FamilyLook {
   Map<String, String> get tokens => {
     '--pick': selection.fill,
     '--pick-ink': selection.ink,
+    '--selection': (marked ?? selection).fill,
+    '--selection-ink': (marked ?? selection).ink,
+    '--selection-under':
+        marked?.fill ?? 'color-mix(in srgb,${selection.fill} 35%,transparent)',
     '--autofill': autofill.fill,
     '--autofill-ink': autofill.ink,
     '--backdrop': backdrop,
@@ -234,7 +243,7 @@ final String _nativeCss =
     '''
 .arcane-ui{--touch:0px;--font-art:${_families(['ArcaneMono', 'Hack', 'monospace'])}}
 @media (pointer:coarse){.arcane-ui{--touch:44px}}
-.arcane-ui::selection,.arcane-ui ::selection{background:var(--pick);color:var(--pick-ink)}
+.arcane-ui::selection,.arcane-ui ::selection{background:var(--selection);color:var(--selection-ink)}
 .arcane-ui dialog::backdrop{background:var(--backdrop)}
 ${_barCss('.arcane-ui *')}
 /* A touch screen lays its own bar over the page and takes no room for it. */

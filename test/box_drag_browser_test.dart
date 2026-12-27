@@ -115,7 +115,7 @@ void main() {
     _point('link', 'pointerdown', 10, 10);
     _point('link', 'pointermove', 12, 12);
     _point('link', 'pointerup', 12, 12, buttons: 0);
-    expect(click('link'), isFalse);
+    expect(click('link'), isTrue);
     expect(notes.all, ['press 10,10', 'move 12,12', 'release 12,12', 'tap']);
   });
 
@@ -156,15 +156,15 @@ void main() {
     expect(notes.all, isEmpty);
     expect(
       click('link', web.MouseEventInit(bubbles: true, cancelable: true)),
-      isFalse,
+      isTrue,
     );
-    expect(click('other'), isFalse);
+    expect(click('other'), isTrue);
     expect(notes.all, ['tap', 'other']);
     drag();
     _point('link', 'pointerdown', 10, 10);
     _point('link', 'pointerup', 10, 10, buttons: 0);
     notes.all.clear();
-    expect(click('link'), isFalse);
+    expect(click('link'), isTrue);
     expect(notes.all, ['tap']);
   });
 
@@ -177,7 +177,7 @@ void main() {
     }
 
     press();
-    _point('row', 'pointerleave', 3, 0);
+    _point('row', 'pointerleave', 3, 0, buttons: 0);
     _point('row', 'pointermove', 3, 0);
     expect(notes.all, ['release -']);
 
@@ -197,6 +197,56 @@ void main() {
     press();
     _point('row', 'pointerdown', 5, 5);
     expect(notes.all, ['release -', 'press 5,5']);
+  });
+
+  testClient('a drag begins outside of a small box', (tester) async {
+    final _Notes notes = _Notes();
+    await _show(tester, [
+      StyledBox(id: 'mark', drag: notes.drag()),
+      const StyledBox(id: 'beside'),
+    ]);
+    // The first move of a quick hand is already past the box.
+    _point('mark', 'pointerdown', 0, 0);
+    _point('mark', 'pointerleave', 40, 0);
+    _point('mark', 'pointermove', 60, 0);
+    _point('mark', 'pointerup', 60, 0, buttons: 0);
+    expect(notes.all, [
+      'press 0,0',
+      'move 40,0 drags',
+      'move 60,0 drags',
+      'release 60,0 drags',
+    ]);
+
+    notes.all.clear();
+    _point('mark', 'pointerdown', 0, 0);
+    _point('mark', 'pointerleave', 3, 0);
+    _point('beside', 'pointermove', 5, 0);
+    _point('beside', 'pointermove', 9, 0);
+    _point('mark', 'pointermove', 12, 0);
+    _point('mark', 'pointerup', 12, 0, buttons: 0);
+    _point('beside', 'pointermove', 20, 0);
+    expect(notes.all, [
+      'press 0,0',
+      'move 3,0',
+      'move 5,0',
+      'move 9,0 drags',
+      'move 12,0 drags',
+      'release 12,0 drags',
+    ]);
+
+    notes.all.clear();
+    _point('mark', 'pointerdown', 0, 0);
+    _point('mark', 'pointerleave', 3, 0);
+    _point('mark', 'pointermove', 2, 0);
+    _point('mark', 'pointerup', 2, 0, buttons: 0);
+    expect(notes.all, ['press 0,0', 'move 3,0', 'move 2,0', 'release 2,0']);
+
+    notes.all.clear();
+    _point('mark', 'pointerdown', 0, 0);
+    _point('mark', 'pointerleave', 3, 0);
+    _point('beside', 'pointerup', 4, 0, buttons: 0);
+    _point('beside', 'pointermove', 40, 0);
+    expect(notes.all, ['press 0,0', 'move 3,0', 'release -']);
   });
 
   testClient('one pointer at a time and only its main button', (tester) async {
@@ -305,6 +355,54 @@ void main() {
     expect(notes.all.last, isNot(contains('drags')));
     _point('row', 'pointermove', 16, 40);
     expect(notes.all.last, contains('drags'));
+  });
+
+  testClient('the wheel is told from the inside out until one uses it', (
+    tester,
+  ) async {
+    final List<String> notes = [];
+    WheelHandler tell(String name, {required bool Function(WheelTurn) uses}) =>
+        (turn) {
+          notes.add('$name ${turn.x},${turn.y} ${turn.across},${turn.down}');
+          return uses(turn);
+        };
+    await _show(tester, [
+      StyledBox(
+        id: 'map',
+        onWheel: tell('map', uses: (_) => true),
+        children: [
+          StyledBox(
+            id: 'mark',
+            onWheel: tell('mark', uses: (turn) => turn.keys.control),
+            styles: const [BoxStyle(height: Length.px(40))],
+          ),
+        ],
+      ),
+      StyledBox(id: 'off', disabled: true, onWheel: (_) => true),
+    ]);
+    bool turn(String id, {bool control = false}) {
+      final web.WheelEvent event = web.WheelEvent(
+        'wheel',
+        web.WheelEventInit(
+          bubbles: true,
+          cancelable: true,
+          clientX: 30,
+          clientY: 20,
+          deltaX: 4,
+          deltaY: -120,
+          ctrlKey: control,
+        ),
+      );
+      one(id).dispatchEvent(event);
+      return event.defaultPrevented;
+    }
+
+    expect(turn('mark', control: true), isTrue);
+    expect(notes, ['mark 30,20 4,-120']);
+    notes.clear();
+    expect(turn('mark'), isTrue);
+    expect(notes, ['mark 30,20 4,-120', 'map 30,20 4,-120']);
+    expect(turn('off'), isFalse, reason: 'the page scrolls');
   });
 
   testClient('a tap elsewhere on the page is told after it', (tester) async {

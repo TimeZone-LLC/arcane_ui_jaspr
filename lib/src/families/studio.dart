@@ -57,6 +57,7 @@ _FamilyLook _studioLook(a.ArcaneTheme theme) {
   String mark(String path) => _drawing(p.mutedForeground, path);
   return _FamilyLook(
     selection: (fill: _color(p.primary), ink: _color(p.primaryForeground)),
+    marked: (fill: _color(p.primaryContainer), ink: ink),
     autofill: (fill: _color(p.accentContainer), ink: ink),
     caret: ink,
     backdrop: _color(p.overlay),
