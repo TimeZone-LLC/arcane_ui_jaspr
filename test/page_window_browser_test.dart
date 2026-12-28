@@ -224,6 +224,47 @@ void main() {
     expect(sights.length + heights.length, told);
   });
 
+  testClient('the next box is followed after a hidden one', (tester) async {
+    windowSize(800, 600);
+    late PageWindow window;
+    late void Function(VoidCallback) set;
+    bool hides = false;
+    int count = 1;
+    tester.pumpComponent(
+      StyledApp(
+        child: StyledPage(
+          style: const BoxStyle(),
+          child: Live(
+            () => StyledBox(
+              children: [
+                Peek((found) => window = found),
+                block(
+                  'box',
+                  height: count * 100,
+                  styles: [if (hides) _hidden],
+                  key: ValueKey<int>(count),
+                ),
+              ],
+            ),
+            (hand) => set = hand,
+          ),
+        ),
+      ),
+    );
+    final List<bool> sights = [];
+    final List<double?> heights = [];
+    window.watch('box', sights.add);
+    window.onSize('box', () => heights.add(window.areaOf('box')?.height));
+    await until(() => sights.lastOrNull == true && heights.lastOrNull == 100);
+    set(() => hides = true);
+    await until(() => !sights.last && heights.last == null);
+    set(() {
+      hides = false;
+      count = 2;
+    });
+    await until(() => sights.last && heights.last == 200);
+  });
+
   testClient('any box can take the focus', (tester) async {
     windowSize(800, 600);
     final PageWindow window = showPage(tester, [
@@ -257,6 +298,12 @@ void main() {
     final web.HTMLInputElement field = one('field') as web.HTMLInputElement;
     expect(web.document.activeElement, field);
     expect((field.selectionStart, field.selectionEnd), (0, 6));
+    field
+      ..setSelectionRange(2, 2)
+      ..blur();
+    window.focus('field', selects: false);
+    expect(web.document.activeElement, field);
+    expect((field.selectionStart, field.selectionEnd), (2, 2));
   });
 
   testClient('the focus shows for a field and not without one', (tester) async {

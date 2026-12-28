@@ -114,12 +114,11 @@ class HostWindow implements PageWindow {
 
   @override
   VoidCallback watch(String id, ValueChanged<bool> onSight) =>
-      _Following(id, (box, told) {
+      _Following(id, (box) {
         final web.IntersectionObserver observer = web.IntersectionObserver(
-          ((JSArray<web.IntersectionObserverEntry> entries, JSAny _) {
-            told();
-            onSight(entries.toDart.last.isIntersecting);
-          }).toJS,
+          ((JSArray<web.IntersectionObserverEntry> entries, JSAny _) => onSight(
+            entries.toDart.last.isIntersecting,
+          )).toJS,
         )..observe(box);
         return () => observer.disconnect();
       }).end;
@@ -150,9 +149,9 @@ class HostWindow implements PageWindow {
       web.document.activeElement?.matches(':focus-visible') ?? false;
 
   @override
-  void focus(String id, {bool scrolls = true}) {
+  void focus(String id, {bool scrolls = true, bool selects = true}) {
     final web.HTMLElement? box = _find(id);
-    if (box != null) focusBox(box, scrolls: scrolls);
+    if (box != null) focusBox(box, scrolls: scrolls, selects: selects);
   }
 
   static const String _controls =
@@ -244,12 +243,9 @@ class HostWindow implements PageWindow {
 
   @override
   VoidCallback onSize(String id, VoidCallback callback) =>
-      _Following(id, (box, told) {
+      _Following(id, (box) {
         final web.ResizeObserver observer = web.ResizeObserver(
-          ((JSAny _, JSAny _) {
-            told();
-            callback();
-          }).toJS,
+          ((JSAny _, JSAny _) => callback()).toJS,
         )..observe(box);
         return () => observer.disconnect();
       }).end;
@@ -301,50 +297,62 @@ class HostWindow implements PageWindow {
 /// Follows a box by its id: one that is still to come, and the next one of the
 /// same id after that.
 class _Following {
+  static final Set<_Following> _all = {};
+
+  /// Hears for all of them which boxes come and go. An observer of a box says
+  /// nothing when one leaves that was hidden or out of sight.
+  static web.MutationObserver? _changes;
+
   final String id;
 
-  /// Observes a box, and calls `told` for whatever the browser reports of it.
-  /// The result ends that.
-  final VoidCallback Function(web.HTMLElement box, VoidCallback told) observe;
+  /// Observes a box. The result ends that.
+  final VoidCallback Function(web.HTMLElement box) observe;
+  web.HTMLElement? _box;
   VoidCallback? _stop;
   _Following(this.id, this.observe) {
+    _all.add(this);
+    _changes ??= _hear();
     _look();
   }
 
+  static web.MutationObserver _hear() =>
+      web.MutationObserver(
+        ((JSAny _, JSAny _) {
+          for (final _Following one in _all) {
+            one._look();
+          }
+        }).toJS,
+      )..observe(
+        web.document,
+        web.MutationObserverInit(
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['id'.toJS].toJS,
+        ),
+      );
+
   void end() {
     _stop?.call();
-    _stop = null;
+    _stop = _box = null;
+    _all.remove(this);
+    if (_all.isNotEmpty) return;
+    _changes?.disconnect();
+    _changes = null;
   }
 
   void _look() {
-    final web.HTMLElement? box = HostWindow._find(id);
-    if (box == null) return _wait();
-    _stop = observe(box, () {
-      // An observer reports a box a last time as it leaves the page.
-      if (box.isConnected) return;
-      end();
-      _look();
-    });
-  }
-
-  void _wait() {
-    final web.MutationObserver observer = web.MutationObserver(
-      ((JSAny _, JSAny _) {
-        if (HostWindow._find(id) == null) return;
-        end();
-        _look();
-      }).toJS,
-    );
-    observer.observe(
-      web.document,
-      web.MutationObserverInit(
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: ['id'.toJS].toJS,
-      ),
-    );
-    _stop = () => observer.disconnect();
+    if (_box case final web.HTMLElement box
+        when box.isConnected && box.id == id) {
+      return;
+    }
+    // One that has left is observed until the next one comes, as its observer
+    // still has to report that.
+    final web.HTMLElement? next = HostWindow._find(id);
+    if (next == null) return;
+    _stop?.call();
+    _box = next;
+    _stop = observe(next);
   }
 }
 

@@ -23,6 +23,7 @@ const LinearFill _fade = LinearFill(90, [ColorStop(_red), ColorStop(_blue)]);
 const Map<String, (BoxStyle, Map<String, String>)> _fields = {
   'display': (BoxStyle(display: .inlineBlock), {'display': 'inline-block'}),
   'hidden display': (BoxStyle(display: .none), {'display': 'none'}),
+  'handed on display': (BoxStyle(display: .contents), {'display': 'contents'}),
   'direction': (
     BoxStyle(direction: .columnReverse),
     {'flex-direction': 'column-reverse'},
@@ -64,6 +65,10 @@ const Map<String, (BoxStyle, Map<String, String>)> _fields = {
       ],
     ),
     {'grid-template-columns': '40px 120px 240px'},
+  ),
+  'columns that stay empty': (
+    BoxStyle(display: .grid, columns: [.fitting(.px(150), keepsEmpty: true)]),
+    {'grid-template-columns': '200px 200px'},
   ),
   'rows': (
     BoxStyle(display: .grid, rows: [.sized(.px(8)), .between(.px(9), .auto)]),
@@ -199,6 +204,10 @@ const Map<String, (BoxStyle, Map<String, String>)> _fields = {
       'background-attachment': 'scroll, fixed',
     },
   ),
+  'groundReach': (
+    BoxStyle(groundReach: .padding),
+    {'background-clip': 'padding-box'},
+  ),
   'round fill': (
     BoxStyle(
       fills: [
@@ -278,6 +287,16 @@ const Map<String, (BoxStyle, Map<String, String>)> _fields = {
       'mask-repeat': 'repeat|repeat, repeat',
     },
   ),
+  'blend': (BoxStyle(blend: .multiply), {'mix-blend-mode': 'multiply'}),
+  'scrollFade': (
+    BoxStyle(scrollFade: ScrollFade(12)),
+    {
+      'mask-image':
+          'linear-gradient(rgb(0, 0, 0) calc(100% - 12px), rgb(0, 0, 0))|'
+          'linear-gradient(rgb(0, 0, 0) calc(100% - 12px), rgba(0, 0, 0, 0))',
+      'animation-timeline': 'scroll(self)',
+    },
+  ),
   'transform': (
     BoxStyle(
       transform: [
@@ -302,6 +321,16 @@ const Map<String, (BoxStyle, Map<String, String>)> _fields = {
     {'transform-origin': '40px 20px'},
   ),
   'clipped': (BoxStyle(clipped: true), {'clip-path': 'inset(50%)'}),
+  'clip': (
+    BoxStyle(clip: .inset(.only(right: .px(4)))),
+    {'clip-path': 'inset(0px 4px 0px 0px)'},
+  ),
+  'cut corners': (
+    BoxStyle(
+      clip: .polygon([Shift(), Shift(x: .full), Shift(y: .px(9))]),
+    ),
+    {'clip-path': 'polygon(0px 0px, 100% 0px, 0px 9px)'},
+  ),
   'fit': (
     BoxStyle(
       fit: .cover,
@@ -318,6 +347,7 @@ const Map<String, (BoxStyle, Map<String, String>)> _fields = {
   'weight': (BoxStyle(weight: 650), {'font-weight': '650'}),
   'slant': (BoxStyle(slant: .italic), {'font-style': 'italic'}),
   'leading': (BoxStyle(leading: 1.5), {'line-height': '15px'}),
+  'lineHeight': (BoxStyle(lineHeight: .em(2)), {'line-height': '20px'}),
   'tracking': (BoxStyle(tracking: .em(-.02)), {'letter-spacing': '-0.2px'}),
   'tabularFigures': (
     BoxStyle(tabularFigures: true),
@@ -358,6 +388,7 @@ const Map<String, (BoxStyle, Map<String, String>)> _fields = {
     },
   ),
   'lineSeat': (BoxStyle(lineSeat: .middle), {'vertical-align': 'middle'}),
+  'raised': (BoxStyle(lineSeat: .raised), {'vertical-align': 'super'}),
   'cursor': (BoxStyle(cursor: .zoomIn), {'cursor': 'zoom-in'}),
   'textPicking': (BoxStyle(textPicking: .none), {'user-select': 'none'}),
   'catchesPointer': (
@@ -437,6 +468,10 @@ const Map<String, (BoxStyle, Map<String, String>)> _fields = {
   'nameless container': (
     BoxStyle(container: ''),
     {'container-type': 'inline-size', 'container-name': 'none'},
+  ),
+  'containsHeight': (
+    BoxStyle(container: 'card', containsHeight: true),
+    {'container-type': 'size', 'container-name': 'card'},
   ),
   'tableLines': (
     BoxStyle(tableLines: .collapse),

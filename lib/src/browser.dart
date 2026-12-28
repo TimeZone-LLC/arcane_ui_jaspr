@@ -96,6 +96,8 @@ extension type _Editable(web.Element _) implements web.Element {
   external String get value;
   external set value(String text);
   external String get defaultValue;
+  external int? get selectionEnd;
+  external void setSelectionRange(int start, int end);
 }
 
 void writeValue(
@@ -123,13 +125,26 @@ String? shownText(h.GlobalKey field) => switch (field.currentContext) {
 
 String fieldText(h.BuildContext context) => _Editable(_element(context)!).value;
 
+/// What the field that hears [event] holds.
+String textOf(web.Event event) =>
+    _Editable(event.currentTarget! as web.Element).value;
+
 /// What the reader has typed into a field of the server before the app starts,
 /// or null.
-String? sentText(h.BuildContext context) {
-  final web.Element? sent = sentElement(context, 'input');
+String? sentText(h.BuildContext context, String tag) {
+  final web.Element? sent = sentElement(context, tag);
   if (sent == null) return null;
   final _Editable field = _Editable(sent);
   return field.value == field.defaultValue ? null : field.value;
+}
+
+/// The same for a list of choices.
+String? sentChoice(h.BuildContext context) {
+  final web.Element? sent = sentElement(context, 'select');
+  if (sent == null) return null;
+  final String value = _Editable(sent).value;
+  final web.Element? first = sent.querySelector('option[selected]');
+  return first?.getAttribute('value') == value ? null : value;
 }
 
 /// Whether the reader has unfolded the box of the server that the next element
@@ -143,7 +158,7 @@ bool hasFocus(h.BuildContext context) =>
 /// Changes the text of a field. The caret keeps its distance from the end, so
 /// it stays behind what the reader has just typed.
 void replaceText(h.BuildContext context, String text) {
-  final web.HTMLInputElement field = _element(context)! as web.HTMLInputElement;
+  final _Editable field = _Editable(_element(context)!);
   final String before = field.value;
   if (before == text) return;
   // Null in a field for an address or a number.
@@ -154,6 +169,30 @@ void replaceText(h.BuildContext context, String text) {
   if (caret == null) return;
   final int place = math.max(0, text.length - before.length + caret);
   field.setSelectionRange(place, place);
+}
+
+/// Shows the option at [index] in a list of choices.
+void writeChoice(h.BuildContext context, int index) {
+  final web.HTMLSelectElement list =
+      _element(context)! as web.HTMLSelectElement;
+  if (list.selectedIndex != index) list.selectedIndex = index;
+}
+
+/// Lays a dialog over the page. Returns what gives the focus back to where it
+/// was, as a browser does it only for a dialog that is still there. What an
+/// earlier call returned comes in as [before] and stays in use.
+VoidCallback openOver(h.BuildContext context, {VoidCallback? before}) {
+  final web.HTMLDialogElement dialog =
+      _element(context)! as web.HTMLDialogElement;
+  final web.Element? from = web.document.activeElement;
+  if (!dialog.open) dialog.showModal();
+  return before ??
+      () {
+        final web.Element? now = web.document.activeElement;
+        if (now != null && now != web.document.body) return;
+        if (from == null || !from.isConnected) return;
+        (from as web.HTMLElement).focus(web.FocusOptions(preventScroll: true));
+      };
 }
 
 /// Focuses an editor that has just appeared, unless the reader is typing

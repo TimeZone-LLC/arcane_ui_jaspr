@@ -66,8 +66,9 @@ String scrollBehavior(bool smooth) =>
     : 'instant';
 
 /// Gives [box] the focus. One that cannot take it can for this time, as the
-/// target of a link does. A line of text is selected, as after the Tab key.
-void focusBox(web.HTMLElement box, {bool scrolls = true}) {
+/// target of a link does. A line of text is selected, as after the Tab key,
+/// unless [selects] is false.
+void focusBox(web.HTMLElement box, {bool scrolls = true, bool selects = true}) {
   if (!box.matches('a[href],button,input,select,textarea,summary,[tabindex]')) {
     box
       ..setAttribute('tabindex', '-1')
@@ -78,7 +79,9 @@ void focusBox(web.HTMLElement box, {bool scrolls = true}) {
       );
   }
   box.focus(web.FocusOptions(preventScroll: !scrolls));
-  if (box.isA<web.HTMLInputElement>()) (box as web.HTMLInputElement).select();
+  if (selects && box.isA<web.HTMLInputElement>()) {
+    (box as web.HTMLInputElement).select();
+  }
 }
 
 /// Whether this is an Apple computer, whose shortcuts have Cmd.

@@ -1,15 +1,24 @@
 part of 'package:arcane_ui_jaspr/src/host.dart';
 
-/// Renders a widget that owns its look, or returns null for any other.
+/// Renders a widget that is only an element, or returns null for any other. A
+/// page has more of these than of all others, so nothing is put around them.
+h.Component? _plainWidget(a.Widget w, h.Key? key, Host host) => switch (w) {
+  a.StyledBox(tag: a.BoxTag.details || a.BoxTag.dialog) => null,
+  a.StyledBox() => _styledBox(w, host, key: key),
+  a.TextRun() => h.Component.text(w.text, key: key),
+  a.StyledImage() => _Picture(w, host, key: key),
+  a.StyledDrawing() => _styledDrawing(w, host, key),
+  _ => null,
+};
+
+/// Renders any other widget that owns its look, or returns null.
 h.Component? _styledWidget(a.Widget w, Host host) => switch (w) {
   a.StyledBox(tag: a.BoxTag.details) => _Folding(w, host),
-  a.StyledBox() => _styledBox(w, host),
-  a.TextRun() => h.Component.text(w.text),
+  a.StyledBox(tag: a.BoxTag.dialog) => _Dialog(w, host),
   a.StyledField() => _StyledField(w, host),
+  a.StyledSelect() => _StyledSelect(w, host),
   a.CaretField() => _CaretField(w, host),
   a.AreaLayer() => _AreaLayer(w, host),
-  a.StyledImage() => _Picture(w, host),
-  a.StyledDrawing() => _styledDrawing(w, host),
   a.StyledPage() => _StyledPage(w, host),
   _ => null,
 };
@@ -30,8 +39,9 @@ String? _relation(a.StyledBox box) {
 h.Component _styledBox(
   a.StyledBox box,
   Host host, {
+  h.Key? key,
   bool open = false,
-  h.EventCallback? onToggle,
+  Map<String, h.EventCallback> more = const {},
   Map<String, String> attributes = const {},
 }) {
   final a.BoxTag tag = box.tag;
@@ -87,12 +97,13 @@ h.Component _styledBox(
       },
     if (box.onWheel case final a.WheelHandler onWheel when !box.disabled)
       'wheel': (event) => _turn(event, onWheel),
-    'toggle': ?onToggle,
+    ...more,
     // A box cannot say where a form goes, and the browser would load the page.
     if (tag == a.BoxTag.form) 'submit': (event) => event.preventDefault(),
   };
   final List<a.Widget> children = box.children;
   return h.Component.element(
+    key: key,
     tag: tag.name,
     id: box.id,
     classes: host.boxes.use(box.styles),
@@ -129,10 +140,14 @@ Map<String, String> _spoken(a.BoxSemantics s, {bool disabled = false}) => {
   'aria-controls': ?s.controls,
   'aria-activedescendant': ?s.activeChild,
   'aria-roledescription': ?s.roleDescription,
+  'aria-keyshortcuts': ?s.keys,
   if (s.expanded case final bool expanded) 'aria-expanded': '$expanded',
   if (s.selected case final bool selected) 'aria-selected': '$selected',
   if (s.pressed case final bool pressed) 'aria-pressed': '$pressed',
-  if (s.checked case final bool checked) 'aria-checked': '$checked',
+  if (s.mixed)
+    'aria-checked': 'mixed'
+  else if (s.checked case final bool checked)
+    'aria-checked': '$checked',
   'aria-current': ?s.current?.name,
   'aria-live': ?s.live?.name,
   'aria-haspopup': ?s.popup?.name,
@@ -362,7 +377,7 @@ class _FoldingState extends h.State<_Folding> {
       component.box,
       component.host,
       open: open,
-      onToggle: component.box.onToggle == null ? null : _toggle,
+      more: {if (component.box.onToggle != null) 'toggle': _toggle},
     );
   }
 }
@@ -370,7 +385,7 @@ class _FoldingState extends h.State<_Folding> {
 class _Picture extends h.StatefulComponent {
   final a.StyledImage image;
   final Host host;
-  const _Picture(this.image, this.host);
+  const _Picture(this.image, this.host, {super.key});
 
   @override
   h.State<_Picture> createState() => _PictureState();
@@ -428,9 +443,15 @@ h.Component _styledImage(
   h.EventCallback? onLoad,
 ) => h.Component.element(
   tag: 'img',
+  id: image.id,
   classes: host.boxes.use(image.styles),
+  styles: switch (image.moving) {
+    final a.BoxStyle style => Styles(raw: _declare(style)),
+    null => null,
+  },
   events: onLoad == null ? null : {'load': onLoad},
   attributes: {
+    if (image.groups.isNotEmpty) 'data-group': image.groups.join(' '),
     if (image.width case final double width) 'width': _count(width),
     if (image.height case final double height) 'height': _count(height),
     'alt': image.alt,
@@ -451,24 +472,38 @@ h.Component _styledImage(
   },
 );
 
-h.Component _styledDrawing(a.StyledDrawing drawing, Host host) {
-  final String size = _count(drawing.size), grid = _count(drawing.grid);
+h.Component _styledDrawing(a.StyledDrawing drawing, Host host, h.Key? key) {
+  final String grid = _count(drawing.grid);
+  final String gridHeight = _count(drawing.gridHeight ?? drawing.grid);
   return h.Component.element(
+    key: key,
     tag: 'svg',
     classes: host.boxes.use(drawing.styles),
     attributes: {
-      'width': size,
-      'height': size,
-      'viewBox': '0 0 $grid $grid',
-      'fill': 'none',
-      'stroke': 'currentColor',
-      'stroke-width': _count(drawing.stroke),
-      'stroke-linecap': 'round',
-      'stroke-linejoin': 'round',
+      if (drawing.groups.isNotEmpty) 'data-group': drawing.groups.join(' '),
+      'width': _count(drawing.width ?? drawing.size),
+      'height': _count(drawing.height ?? drawing.size),
+      'viewBox': '0 0 $grid $gridHeight',
+      'fill': switch (drawing.fill) {
+        final a.Color fill => _tone(fill),
+        null => 'none',
+      },
+      if (drawing.stroke != 0) ...{
+        'stroke': 'currentColor',
+        'stroke-width': _count(drawing.stroke),
+        'stroke-linecap': drawing.ends.css,
+        'stroke-linejoin': drawing.corners.css,
+      },
       'aria-hidden': 'true',
       'focusable': 'false',
     },
     children: [
+      for (final a.DrawingCircle(:double x, :double y, :double radius)
+          in drawing.circles)
+        h.Component.element(
+          tag: 'circle',
+          attributes: {'cx': _count(x), 'cy': _count(y), 'r': _count(radius)},
+        ),
       for (final String path in drawing.paths)
         h.Component.element(tag: 'path', attributes: {'d': path}),
     ],
@@ -481,14 +516,15 @@ String _pageCss(a.StyledPage page) {
   final a.PageScrollbar? bars = page.scrollbar;
   final a.BoxStyle? selection = page.selection, focus = page.focus;
   final List<a.BoxLayer> layers = a.layersOf([page.style]);
-  // The root paints the whole window, and a page of any height in it.
-  final _RuleWriter root = _RuleWriter(
-    (_) => 'html',
-    keeps: (name) => name.startsWith('background'),
-  )..addLayers(layers);
+  // The root paints the whole window, and a page of any height in it. It is
+  // also what scrolls.
+  bool ofRoot(String name) =>
+      name.startsWith('background') || name.startsWith('scroll-padding');
+  final _RuleWriter root = _RuleWriter((_) => 'html', keeps: ofRoot)
+    ..addLayers(layers);
   final _RuleWriter body = _RuleWriter(
     (_) => 'body',
-    keeps: (name) => !name.startsWith('background'),
+    keeps: (name) => !ofRoot(name),
   )..addLayers(layers);
   final _RuleWriter others = _RuleWriter(
     (_) => ':focus-visible:not($_themeFocus)$_pageFocusRank',
@@ -499,14 +535,18 @@ String _pageCss(a.StyledPage page) {
         'min-height:100%;'
         '-webkit-text-size-adjust:100%;text-size-adjust:100%;'
         '${page.scrollInset == 0 ? '' : 'scroll-padding-top:${_dist(page.scrollInset)};'}'
+        '${bars != null && bars.keepsRoom ? 'scrollbar-gutter:stable;' : ''}'
         '$smooth}',
     ...root.rules,
-    'body{margin:0;font-synthesis:none;$smooth}',
+    'body{margin:0;font-synthesis:style;$smooth}',
     ...body.rules,
     if (selection != null)
       '::selection${_block({if (selection.color case final a.Color color) 'color': _tone(color), if (selection.background case final a.Color color) 'background-color': _tone(color)})}',
     ...others.rules,
     if (bars != null) ..._barRules(bars),
+    if (page.sparesMotion)
+      '@media (prefers-reduced-motion:reduce)'
+          '{*,::before,::after{transition:none!important}}',
     ...{...root.frames, ...body.frames, ...others.frames}.values,
   ].join();
 }
@@ -535,6 +575,7 @@ bool _alike(a.StyledPage one, a.StyledPage other) =>
     one.focus == other.focus &&
     one.scrollbar == other.scrollbar &&
     one.dark == other.dark &&
+    one.sparesMotion == other.sparesMotion &&
     one.scrollInset == other.scrollInset;
 
 class _StyledPage extends h.StatefulComponent {

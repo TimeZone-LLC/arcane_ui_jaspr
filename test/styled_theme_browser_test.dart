@@ -90,6 +90,12 @@ void main() {
         ),
       );
       await pumpEventQueue();
+      // The theme makes the page higher, and its scrollbar would narrow a
+      // dialog, which is as wide as the window.
+      final web.HTMLElement page =
+          web.document.documentElement! as web.HTMLElement;
+      page.style.setProperty('overflow', 'hidden');
+      addTearDown(() => page.style.removeProperty('overflow'));
       // What text inherits stays, with the theme or without its sheets.
       one('boxes').parentElement! as web.HTMLElement
         ..style.setProperty('line-height', '1.45')

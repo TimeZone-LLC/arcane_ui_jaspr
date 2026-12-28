@@ -34,6 +34,41 @@ final Map<String, Widget Function()> styledSamples = {
   ),
   'counter': () => const _Counter(),
   'field': () => const _Search(),
+  'answers': () => const _Answers(),
+  'pieces': () => const StyledBox(
+    id: 'card',
+    styles: [
+      BoxStyle(
+        height: Length.px(40),
+        overflowY: BoxOverflow.auto,
+        containsHeight: true,
+        scrollFade: ScrollFade(12),
+        before: BoxPiece(BoxStyle(opacity: .5), text: '\u00b7'),
+        on: [BoxOn(BoxWhen.hovered, BoxStyle(after: BoxPiece(BoxStyle())))],
+      ),
+      BoxStyle(container: 'card'),
+    ],
+    children: [
+      StyledDrawing(
+        ['M0 0h4v4z'],
+        circles: [DrawingCircle(8, 8, 6)],
+        gridHeight: 12,
+        stroke: 0,
+        ends: DrawingEnds.flat,
+        corners: DrawingCorners.cut,
+        fill: TextInk(),
+      ),
+      StyledBox(
+        tag: BoxTag.button,
+        semantics: BoxSemantics(role: BoxRole.checkbox, mixed: true),
+      ),
+    ],
+  ),
+  'dialog': () => const StyledBox(
+    id: 'dialog',
+    tag: BoxTag.dialog,
+    children: [TextRun('Picture')],
+  ),
   'details': () => const StyledBox(
     id: 'more',
     tag: BoxTag.details,
@@ -85,6 +120,44 @@ class _SearchState extends State<_Search> {
         onFocus: (next) => setState(() => focused = next),
       ),
       StyledBox(id: 'heard', children: [TextRun('$focused $text')]),
+    ],
+  );
+}
+
+/// Repeats what the reader writes on several lines and picks from a list.
+class _Answers extends StatefulWidget {
+  const _Answers();
+  @override
+  State<_Answers> createState() => _AnswersState();
+}
+
+class _AnswersState extends State<_Answers> {
+  String note = '\none\ntwo';
+  String? room;
+  @override
+  Widget build(BuildContext context) => StyledBox(
+    children: [
+      StyledField(
+        id: 'note',
+        lines: 3,
+        value: note,
+        onChanged: (next) => setState(() => note = next),
+      ),
+      StyledSelect(
+        id: 'room',
+        items: const [SelectItem('1'), SelectItem('2')],
+        value: room,
+        placeholder: 'Room',
+        onChanged: (next) => setState(() => room = next),
+      ),
+      StyledSelect(
+        id: 'full',
+        items: const [SelectItem('1'), SelectItem('2')],
+        value: '1',
+        onChanged: (next) => setState(() => note = 'asked for $next'),
+      ),
+      const StyledSelect(id: 'gone', items: [SelectItem('1')], value: '9'),
+      StyledBox(id: 'heard', children: [TextRun('$room: $note')]),
     ],
   );
 }

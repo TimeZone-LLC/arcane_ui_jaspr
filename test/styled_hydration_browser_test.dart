@@ -113,7 +113,10 @@ void main() {
       'the browser app leaves the page of a server alone: $sample',
       () async {
         final web.Element app = _sent(sample);
-        expect(await _start(app, sample), isEmpty);
+        expect(await _start(app, sample), [
+          // Only the app can lay it over the page.
+          if (sample == 'dialog') 'attributes open',
+        ]);
         expect(_sheets(), hasLength(1));
       },
     );
@@ -168,6 +171,36 @@ void main() {
     expect(field.value, 'typed early');
     expect(_at('#heard').textContent, 'true typed early');
   });
+
+  test('a note and a choice from before the start reach the app', () async {
+    final web.Element app = _sent('answers');
+    final web.HTMLTextAreaElement note =
+        _at('#note') as web.HTMLTextAreaElement;
+    final web.HTMLSelectElement room = _at('#room') as web.HTMLSelectElement;
+    note.value = 'typed early';
+    room.value = '2';
+    await _start(app, 'answers');
+    expect(_at('#note'), same(note));
+    expect(note.value, 'typed early');
+    expect(room.value, '2');
+    expect(_at('#heard').textContent, '2: typed early');
+  });
+
+  test(
+    'a list shows what the app says and not what the reader picks',
+    () async {
+      final web.Element app = _sent('answers');
+      await _start(app, 'answers');
+      final web.HTMLSelectElement full = _at('#full') as web.HTMLSelectElement;
+      full.value = '2';
+      full.dispatchEvent(web.Event('change', web.EventInit(bubbles: true)));
+      await _settle();
+      expect(full.value, '1');
+      expect(_at('#heard').textContent, 'null: asked for 2');
+      expect((_at('#gone') as web.HTMLSelectElement).selectedIndex, 0);
+      expect((_at('#gone') as web.HTMLSelectElement).value, isEmpty);
+    },
+  );
 
   test('a box that the reader unfolded before the start stays open', () async {
     final web.Element app = _sent('details');

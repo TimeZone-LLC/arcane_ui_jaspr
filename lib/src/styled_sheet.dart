@@ -55,6 +55,9 @@ const List<String> _bareFieldRules = [
   '$_bareBox:not([data-clears])::-webkit-search-cancel-button{display:none}',
 ];
 
+/// How much shows at the lower end of a box that fades there.
+const String _fadeEnd = '${_boxClass}end';
+
 /// What a property holds until a rule sets it.
 const Map<String, String> _untouched = {
   'background-position': '0 0',
@@ -246,6 +249,7 @@ final class _RuleWriter {
   /// Neighbors in the same queries share a block.
   final List<(List<String> queries, List<String> rules)> _blocks = [];
   final Set<String> _set = {};
+  bool _focused = false, _fades = false;
   _RuleWriter(this.selector, {this.part = '', this.keeps});
 
   void add(List<String> queries, String rule) {
@@ -256,26 +260,90 @@ final class _RuleWriter {
   }
 
   void addLayers(List<a.BoxLayer> layers) {
-    bool focused = false;
-    for (final a.BoxLayer layer in layers) {
-      focused = focused || _followsFocus(layer.when);
-      final Map<String, String> declarations = _declare(layer.style);
-      declarations.removeWhere(
-        (name, value) =>
-            keeps?.call(name) == false ||
-            _untouched[name] == value && !_set.contains(name),
-      );
-      _set.addAll(declarations.keys);
-      for (final _Case one in _cases(layer.when)) {
-        _write(
-          one.queries,
-          selector(focused) +
-              (one.states.isEmpty ? '' : ':where(${one.states})') +
-              part,
-          declarations,
-          layer.style,
+    for (final (int at, a.BoxLayer layer) in layers.indexed) {
+      _addLayer(layer);
+      if (layer.style.container == null || layer.style.containsHeight != null) {
+        continue;
+      }
+      // A name brings a type along, so what stood there about the height
+      // follows it.
+      for (final a.BoxLayer earlier in layers.take(at)) {
+        if (earlier.style.containsHeight case final bool tall) {
+          _addLayer((
+            when: earlier.when,
+            style: a.BoxStyle(containsHeight: tall),
+          ));
+        }
+      }
+    }
+  }
+
+  /// Adds what the layers of a box say about its piece in [part].
+  void addPieces(
+    List<a.BoxLayer> layers,
+    a.BoxPiece? Function(a.BoxStyle style) pieceOf,
+  ) {
+    final List<(a.BoxWhen?, a.BoxPiece)> pieces = [
+      for (final a.BoxLayer layer in layers)
+        if (pieceOf(layer.style) case final a.BoxPiece piece)
+          (layer.when, piece),
+    ];
+    final int always = pieces.indexWhere((said) => said.$1 == null);
+    bool canBeAlone(int at) => always < 0 || at <= always;
+    // Without a content there would be no piece. Where only a condition without
+    // a text brings one it is empty, which any other text covers.
+    for (final (int at, (a.BoxWhen? asked, a.BoxPiece piece))
+        in pieces.indexed) {
+      if (at > 0 && piece.text == null && canBeAlone(at)) {
+        _addLayer(
+          (when: asked, style: const a.BoxStyle()),
+          first: const {'content': '""', 'box-sizing': 'border-box'},
         );
       }
+    }
+    for (final (int at, (a.BoxWhen? asked, a.BoxPiece piece))
+        in pieces.indexed) {
+      final String? text = piece.text ?? (at == 0 ? '' : null);
+      for (final (int inner, a.BoxLayer own) in a.layersOf([
+        piece.style,
+      ]).indexed) {
+        _addLayer(
+          (when: _both(asked, own.when), style: own.style),
+          first: {
+            if (inner == 0 && text != null) ...{
+              'content': _sign(text),
+              if (canBeAlone(at)) 'box-sizing': 'border-box',
+            },
+          },
+        );
+      }
+    }
+  }
+
+  static a.BoxWhen? _both(a.BoxWhen? one, a.BoxWhen? other) =>
+      one != null && other != null ? a.BoxWhen.all([one, other]) : one ?? other;
+
+  void _addLayer(a.BoxLayer layer, {Map<String, String> first = const {}}) {
+    _focused = _focused || _followsFocus(layer.when);
+    final Map<String, String> declarations = {
+      ...first,
+      ..._declare(layer.style),
+    };
+    declarations.removeWhere(
+      (name, value) =>
+          keeps?.call(name) == false ||
+          _untouched[name] == value && !_set.contains(name),
+    );
+    _set.addAll(declarations.keys);
+    for (final _Case one in _cases(layer.when)) {
+      _write(
+        one.queries,
+        selector(_focused) +
+            (one.states.isEmpty ? '' : ':where(${one.states})') +
+            part,
+        declarations,
+        layer.style,
+      );
     }
   }
 
@@ -289,6 +357,7 @@ final class _RuleWriter {
     final a.EntryRange? entry = animation?.entry;
     final Map<String, String> plain = {
       ...declarations,
+      if (_fades && style.scrollFade == null) ..._endFade(style),
       if (animation != null && entry == null)
         'animation': _play(animation)
       else if (entry != null && _set.contains('animation'))
@@ -308,6 +377,11 @@ final class _RuleWriter {
         '@supports (animation-timeline:view())',
       ], '$box${_block(along)}');
     }
+    if (style.scrollFade case final a.ScrollFade fade) {
+      add(queries, '$box${_block(_fading(fade))}');
+      _set.addAll(const ['animation', 'mask-image']);
+      _fades = true;
+    }
     if (style.scrollbars case final bool shown) {
       add([
         ...queries,
@@ -326,6 +400,36 @@ final class _RuleWriter {
         '$box:where([open])::details-content{block-size:auto}',
       );
     }
+  }
+
+  /// What is left of an earlier fade once [style] takes its place.
+  static Map<String, String> _endFade(a.BoxStyle style) => {
+    if (style.mask == null && style.animation != null) 'mask-image': 'none',
+    if (style.mask != null && style.animation == null) 'animation': 'none',
+  };
+
+  /// The mask of a box whose lower end fades. How much of it shows there follows
+  /// the scroll position of the box, and is all of it where a browser cannot.
+  Map<String, String> _fading(a.ScrollFade fade) {
+    if (fade.length == 0) {
+      return const {'mask-image': 'none', 'animation': 'none'};
+    }
+    final String body =
+        '0%,${_count(fade.until * 100)}%{--$_fadeEnd:0}to{--$_fadeEnd:1}';
+    final String name = _nameOf(body);
+    frames[_fadeEnd] =
+        '@supports (animation-timeline:scroll(self)){@property --$_fadeEnd'
+        '{syntax:"<number>";inherits:false;initial-value:1}}';
+    frames[name] = '@keyframes $name{$body}';
+    return {
+      for (final MapEntry(:String key, :String value) in _untouched.entries)
+        if (key.startsWith('mask') && _set.contains(key)) key: value,
+      'mask-image':
+          'linear-gradient(#000 calc(100% - ${_dist(fade.length)}),'
+          'rgb(0 0 0/var(--$_fadeEnd,1)))',
+      'animation': '$name linear',
+      'animation-timeline': 'scroll(self)',
+    };
   }
 
   String _play(a.BoxAnimation animation) {
@@ -359,16 +463,25 @@ final class _Look {
   factory _Look.of(List<a.BoxStyle> styles, a.BoxStyle? placeholder) {
     String selector(bool focused) =>
         '.$_nameless${focused ? _focusRank : _lookRank}';
-    final _RuleWriter writer = _RuleWriter(selector)
-      ..addLayers(a.layersOf(styles));
-    final _RuleWriter hint = _RuleWriter(selector, part: '::placeholder');
-    if (placeholder != null) hint.addLayers(a.layersOf([placeholder]));
-    final List<String> rules = [...writer.rules, ...hint.rules];
+    final List<a.BoxLayer> layers = a.layersOf(styles);
+    final List<_RuleWriter> parts = [
+      _RuleWriter(selector)..addLayers(layers),
+      _RuleWriter(selector, part: '::before')
+        ..addPieces(layers, (style) => style.before),
+      _RuleWriter(selector, part: '::after')
+        ..addPieces(layers, (style) => style.after),
+      if (placeholder != null)
+        _RuleWriter(selector, part: '::placeholder')
+          ..addLayers(a.layersOf([placeholder])),
+    ];
+    final List<String> rules = [
+      for (final _RuleWriter part in parts) ...part.rules,
+    ];
     final String name = _nameOf(rules.join());
     return _Look(
       name,
       [for (final String rule in rules) rule.replaceAll(_nameless, name)],
-      {...writer.frames, ...hint.frames},
+      {for (final _RuleWriter part in parts) ...part.frames},
     );
   }
 }

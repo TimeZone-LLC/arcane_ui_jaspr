@@ -320,10 +320,7 @@ class _ThemeRoot extends h.StatefulComponent {
 
 class _ThemeRootState extends h.State<_ThemeRoot> {
   /// The theme of the page, where this one is for a part of it.
-  a.ArcaneTheme? get around => switch (h.InheritedModel.inheritFrom<HostScope>(
-    context,
-    aspect: a.Theme,
-  )?.value) {
+  a.ArcaneTheme? get around => switch (HostScope.nearest(context, a.Theme)) {
     a.Theme(:final a.ArcaneTheme data) => data,
     _ => null,
   };

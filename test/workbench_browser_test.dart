@@ -341,7 +341,7 @@ void main() {
     expect(at(), 'one');
     await _key('ArrowDown');
     expect(at(), 'two');
-    expect(web.document.activeElement!.getAttribute('aria-current'), 'item');
+    expect(web.document.activeElement!.getAttribute('aria-current'), 'true');
     await _key('End');
     expect(at(), 'three');
     await _key('ArrowDown');

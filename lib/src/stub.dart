@@ -57,8 +57,11 @@ void focusFirst(h.BuildContext context) {}
 void focusEditor(h.BuildContext context) {}
 String? shownText(h.GlobalKey field) => null;
 String fieldText(h.BuildContext context) => '';
+String textOf(web.Event event) => '';
 bool hasFocus(h.BuildContext context) => false;
 void replaceText(h.BuildContext context, String text) {}
+void writeChoice(h.BuildContext context, int index) {}
+VoidCallback openOver(h.BuildContext context, {VoidCallback? before}) => () {};
 void writeValue(
   h.BuildContext context,
   String value, {
@@ -141,7 +144,8 @@ class RuleSheet {
   void dispose() {}
 }
 
-String? sentText(h.BuildContext context) => null;
+String? sentText(h.BuildContext context, String tag) => null;
+String? sentChoice(h.BuildContext context) => null;
 bool? sentOpen(h.BuildContext context) => null;
 bool isOpen(h.BuildContext context) => false;
 VoidCallback watchKeys(void Function(web.Event event) onKey) => () {};

@@ -68,7 +68,7 @@ class HostWindow implements PageWindow, PageScroll {
   @override
   void reveal(String id, {bool smooth = false, bool nearest = false}) {}
   @override
-  void focus(String id, {bool scrolls = true}) {}
+  void focus(String id, {bool scrolls = true, bool selects = true}) {}
   @override
   void moveFocus(List<String> ids, int step, {bool wraps = false}) {}
   @override

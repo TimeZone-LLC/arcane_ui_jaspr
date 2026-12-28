@@ -44,6 +44,13 @@ String _quoted(String text) {
   return '"$safe"';
 }
 
+/// The text of a piece, which a screen reader leaves out. A browser that does
+/// not know how to do that keeps the first value.
+String _sign(String text) {
+  final String sign = _quoted(text);
+  return text.isEmpty ? sign : '$sign;content:$sign / ""';
+}
+
 /// A name without quotes, such as that of a grid area.
 String _word(String name) => name.replaceAllMapped(
   RegExp(r'^-?\d|[^\w-]'),
@@ -261,6 +268,14 @@ String _transform(a.BoxTransform transform) => switch (transform) {
     x == y ? 'scale(${_count(x)})' : 'scale(${_count(x)},${_count(y)})',
 };
 
+String _clip(a.BoxClip clip) => switch (clip) {
+  a.NoClip() => 'none',
+  a.InsetClip(:final a.Insets edges) =>
+    'inset(${_around(edges.top!.css, edges.right!.css, edges.bottom!.css, edges.left!.css)})',
+  a.PolygonClip(:final List<a.Shift> points) =>
+    'polygon(${[for (final a.Shift point in points) '${point.x.css} ${point.y.css}'].join(',')})',
+};
+
 /// [parts] in one line, or the word that a browser takes for none of them.
 String _series(Iterable<String> parts, [String between = ',']) =>
     parts.isEmpty ? 'none' : parts.join(between);
@@ -374,6 +389,7 @@ Map<String, String> _declare(a.BoxStyle s) => {
       fills,
       (place) => place.pinned ? 'fixed' : 'scroll',
     ),
+  'background-clip': ?s.groundReach?.css,
   ..._borders(s.border),
   ..._corners(s.corners),
   if (s.shadows case final List<a.Shade> shades)
@@ -388,6 +404,7 @@ Map<String, String> _declare(a.BoxStyle s) => {
     '-webkit-backdrop-filter': _filter(filter),
     'backdrop-filter': _filter(filter),
   },
+  'mix-blend-mode': ?s.blend?.css,
   ..._fills('mask', s.mask),
   if (s.mask case final List<a.BoxFill> fills when fills.isNotEmpty)
     'mask-composite': fills.length > 1 ? 'intersect' : 'add',
@@ -401,6 +418,7 @@ Map<String, String> _declare(a.BoxStyle s) => {
     'transform-origin': '${pivot.index % 3 * 50}% ${pivot.index ~/ 3 * 50}%',
   if (s.clipped case final bool clipped)
     'clip-path': clipped ? 'inset(50%)' : 'none',
+  if (s.clip case final a.BoxClip clip) 'clip-path': _clip(clip),
   'object-fit': ?s.fit?.css,
   if (s.fitPoint case final a.Shift point)
     'object-position': '${point.x.css} ${point.y.css}',
@@ -418,6 +436,7 @@ Map<String, String> _declare(a.BoxStyle s) => {
   if (s.weight case final int weight) 'font-weight': '$weight',
   'font-style': ?s.slant?.name,
   if (s.leading case final double lines) 'line-height': _count(lines),
+  'line-height': ?s.lineHeight?.css,
   'letter-spacing': ?s.tracking?.css,
   if (s.tabularFigures case final bool tabular)
     'font-variant-numeric': tabular ? 'tabular-nums' : 'normal',
@@ -450,12 +469,13 @@ Map<String, String> _declare(a.BoxStyle s) => {
   'text-underline-offset': ?s.decorationGap?.css,
   if (s.decorationWidth case final double width)
     'text-decoration-thickness': _dist(width),
-  'vertical-align': ?s.lineSeat?.name,
+  'vertical-align': ?s.lineSeat?.css,
   if (s.cursor case final a.BoxCursor cursor)
     'cursor': switch (cursor) {
       a.BoxCursor.normal => 'default',
       a.BoxCursor.notAllowed => 'not-allowed',
       a.BoxCursor.zoomIn => 'zoom-in',
+      a.BoxCursor.zoomOut => 'zoom-out',
       a.BoxCursor.resizeColumn => 'col-resize',
       a.BoxCursor.resizeRow => 'row-resize',
       a.BoxCursor.resizeFalling => 'nwse-resize',
@@ -483,7 +503,11 @@ Map<String, String> _declare(a.BoxStyle s) => {
           _change(change, transition),
     ]),
   if (s.container case final String name)
-    'container': '${name.isEmpty ? 'none' : _word(name)} / inline-size',
+    'container':
+        '${name.isEmpty ? 'none' : _word(name)} / '
+        '${s.containsHeight ?? false ? 'size' : 'inline-size'}'
+  else if (s.containsHeight case final bool tall)
+    'container-type': tall ? 'size' : 'inline-size',
   if (s.marker case final a.BoxMarker marker)
     '--ab-mark': marker == a.BoxMarker.number ? 'decimal' : marker.name,
   if (s.markerColor case final a.Color color) '--ab-mark-ink': _tone(color),

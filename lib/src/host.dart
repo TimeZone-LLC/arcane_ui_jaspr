@@ -21,6 +21,7 @@ import 'package:universal_web/web.dart' as web;
 part 'styled_css.dart';
 part 'styled_sheet.dart';
 part 'styled_box.dart';
+part 'styled_dialog.dart';
 part 'styled_field.dart';
 part 'caret_field.dart';
 part 'layer_box.dart';
@@ -95,14 +96,16 @@ class Host {
   final BoxSheet boxes;
   Host(this.services, this.slots, this.boxes);
 
-  // One node per widget object, so an unchanged child keeps what it built.
-  final Expando<_Node> _nodes = Expando<_Node>();
+  // One component per widget object, so an unchanged child keeps what it built.
+  final Expando<h.Component> _made = Expando<h.Component>();
 
-  h.Component render(a.Widget widget) => _nodes[widget] ??= _Node(
-    this,
+  h.Component render(a.Widget widget) => _made[widget] ??= _make(
     widget,
-    key: widget.key == null ? null : h.ValueKey(widget.key),
+    widget.key == null ? null : h.ValueKey(widget.key),
   );
+
+  h.Component _make(a.Widget widget, h.Key? key) =>
+      _plainWidget(widget, key, this) ?? _Node(this, widget, key: key);
 
   h.Component draw(a.Widget w, a.BuildContext c, h.BuildContext context) =>
       switch (w) {
@@ -117,13 +120,7 @@ class Host {
 
   /// The shared context at a place in the page.
   a.BuildContext contextAt(h.BuildContext c) => a.BuildContext(
-    (type) {
-      final HostScope? scope = h.InheritedModel.inheritFrom<HostScope>(
-        c,
-        aspect: type,
-      );
-      return scope?.value.runtimeType == type ? scope?.value : null;
-    },
+    (type) => HostScope.nearest(c, type),
     reveal: () => browser.reveal(c),
     isServer: !h.kIsWeb,
     readAppearance: () =>
@@ -192,22 +189,57 @@ class _MountedState extends h.State<_Mounted> {
   }
 }
 
-class HostScope extends h.InheritedModel<Type> {
+/// Hands the value of an inherited widget to the widgets below it.
+class HostScope extends h.InheritedComponent {
   final a.InheritedWidget value;
   const HostScope(this.value, {required super.child});
+
+  /// The nearest value of [type]. What asks for it is built again with each
+  /// change of that value, and of no other.
+  static a.InheritedWidget? nearest(h.BuildContext c, Type type) {
+    final h.InheritedElement? around = c
+        .getElementForInheritedComponentOfExactType<HostScope>();
+    if (around == null) return null;
+    final _ScopeElement? scope = (around as _ScopeElement).scopes[type];
+    if (scope == null) return null;
+    return (c.dependOnInheritedElement(scope) as HostScope).value;
+  }
+
   @override
-  bool isSupportedAspect(Object aspect) => aspect == value.runtimeType;
+  h.InheritedElement createElement() => _ScopeElement(this);
+
   @override
   bool updateShouldNotify(HostScope oldComponent) =>
-      value.runtimeType != oldComponent.value.runtimeType ||
       value.updateShouldNotify(oldComponent.value);
+}
+
+class _ScopeElement extends h.InheritedElement {
+  _ScopeElement(HostScope super.component);
+
+  Map<Type, _ScopeElement>? _scopes;
+
+  /// The nearest scope of each type from here up. Jaspr only finds the nearest
+  /// of them all, and an app has many inside each other.
+  Map<Type, _ScopeElement> get scopes => _scopes ??= {
+    ...?_outer?.scopes,
+    (component as HostScope).value.runtimeType: this,
+  };
+
+  _ScopeElement? get _outer {
+    h.InheritedElement? outer;
+    visitAncestorElements((h.Element parent) {
+      outer = parent.getElementForInheritedComponentOfExactType<HostScope>();
+      return false;
+    });
+    return outer as _ScopeElement?;
+  }
+
+  /// Runs when it has moved, maybe below other scopes.
   @override
-  bool updateShouldNotifyDependent(
-    HostScope oldComponent,
-    Set<Type> dependencies,
-  ) =>
-      dependencies.contains(value.runtimeType) &&
-      updateShouldNotify(oldComponent);
+  void activate() {
+    _scopes = null;
+    super.activate();
+  }
 }
 
 class _AppearanceWatch extends h.StatefulComponent {

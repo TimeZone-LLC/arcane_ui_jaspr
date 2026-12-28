@@ -70,6 +70,90 @@ void main() {
     );
   });
 
+  testServer('a box mixes with what is behind it and is cut to a shape', (
+    tester,
+  ) async {
+    expect(
+      await _look(tester, const [
+        BoxStyle(
+          blend: BoxBlend.multiply,
+          clip: BoxClip.inset(Insets.only(bottom: Length.full)),
+          transitions: [
+            BoxTransition([
+              BoxChange.clip,
+              BoxChange.left,
+            ], duration: Duration(milliseconds: 200)),
+          ],
+          on: [
+            BoxOn(BoxWhen.open, BoxStyle(clip: BoxClip.inset(Insets.zero))),
+            BoxOn(
+              BoxWhen.print,
+              BoxStyle(
+                clip: BoxClip.polygon([
+                  Shift(),
+                  Shift(x: Length.full),
+                  Shift(x: Length.px(4), y: Length.px(9)),
+                ]),
+              ),
+            ),
+          ],
+        ),
+        BoxStyle(clipped: true, clip: BoxClip.none),
+      ]),
+      '.x{mix-blend-mode:multiply;clip-path:inset(0 0 100%);'
+      'transition:clip-path 0.2s,left 0.2s}'
+      '.x:where(:is([open],[aria-expanded=true])){clip-path:inset(0)}'
+      '@media print{.x{clip-path:polygon(0 0,100% 0,4px 9px)}}'
+      '.x{clip-path:none}',
+    );
+  });
+
+  testServer('a box measures itself for the lengths inside', (tester) async {
+    expect(
+      await _look(tester, const [
+        BoxStyle(
+          container: 'room',
+          containsHeight: true,
+          width: Length.min([
+            Length.cqw(100),
+            Length.times(Length.cqh(100), 1.6),
+          ]),
+          on: [BoxOn(BoxWhen.hovered, BoxStyle(containsHeight: false))],
+        ),
+      ]),
+      '.x{width:min(100cqw, (100cqh * 1.6));container:room / size}'
+      '.x:where(:hover){container-type:inline-size}',
+    );
+  });
+
+  testServer('a box with a name still measures its height', (tester) async {
+    expect(
+      await _look(tester, const [
+        BoxStyle(
+          containsHeight: true,
+          on: [BoxOn(BoxWhen.hovered, BoxStyle(opacity: .5))],
+        ),
+        BoxStyle(container: 'room'),
+      ]),
+      '.x{container-type:size}'
+      '.x:where(:hover){opacity:0.5}'
+      '.x{container:room / inline-size}'
+      '.x{container-type:size}',
+    );
+  });
+
+  testServer('a line has a height of its own or one of its letters', (
+    tester,
+  ) async {
+    expect(
+      await _look(tester, const [
+        BoxStyle(leading: 1.5),
+        BoxStyle(lineHeight: Length.px(20)),
+      ]),
+      '.x{line-height:20px}',
+    );
+  });
+
   testServer('a table says how it is sorted', (tester) async {
     final html.Document page = await _page(
       tester,
@@ -373,6 +457,136 @@ void main() {
     expect(page.querySelectorAll('svg path'), hasLength(2));
   });
 
+  testServer('a drawing has the shape and the lines that it asks for', (
+    tester,
+  ) async {
+    final html.Document page = await _page(
+      tester,
+      const StyledBox(
+        children: [
+          StyledDrawing(
+            ['M6 1 0 5'],
+            grid: 12,
+            gridHeight: 14,
+            width: 10,
+            height: 12,
+            stroke: 0,
+            fill: TextInk(),
+          ),
+          StyledDrawing(
+            ['M1 1 11 11'],
+            grid: 12,
+            size: 8,
+            stroke: 1.8,
+            ends: DrawingEnds.flat,
+            corners: DrawingCorners.sharp,
+          ),
+        ],
+      ),
+    );
+    final List<String> looks = [
+      for (final html.Element box in page.querySelectorAll('svg'))
+        [
+          for (final String name in const [
+            'width',
+            'height',
+            'viewBox',
+            'fill',
+            'stroke',
+            'stroke-width',
+            'stroke-linecap',
+            'stroke-linejoin',
+          ])
+            box.attributes[name],
+        ].join('|'),
+    ];
+    expect(looks, [
+      '10|12|0 0 12 14|currentColor|null|null|null|null',
+      '8|8|0 0 12 12|none|currentColor|1.8|butt|miter',
+    ]);
+  });
+
+  testServer('the circles of a drawing lie under its paths', (tester) async {
+    final html.Document page = await _page(
+      tester,
+      const StyledDrawing(
+        ['M12.5 12.5 19 19'],
+        circles: [DrawingCircle(8, 8, 6), DrawingCircle(8, 8, 1.5)],
+        grid: 20,
+      ),
+    );
+    expect(
+      page.querySelector('svg')!.innerHtml.replaceAll(RegExp(r'\s+'), ' '),
+      [
+        '<circle cx="8" cy="8" r="6"></circle>',
+        '<circle cx="8" cy="8" r="1.5"></circle>',
+        '<path d="M12.5 12.5 19 19"></path>',
+      ].join(),
+    );
+  });
+
+  testServer('words stand above and below their line', (tester) async {
+    expect(
+      await _look(tester, const [BoxStyle(lineSeat: LineSeat.raised)]),
+      '.x{vertical-align:super}',
+    );
+    expect(
+      await _look(tester, const [BoxStyle(lineSeat: LineSeat.lowered)]),
+      '.x{vertical-align:sub}',
+    );
+  });
+
+  testServer('the current one of several says of what', (tester) async {
+    final html.Document page = await _page(
+      tester,
+      StyledBox(
+        children: [
+          for (final BoxCurrent current in BoxCurrent.values)
+            StyledBox(
+              tag: BoxTag.b,
+              semantics: BoxSemantics(current: current),
+            ),
+        ],
+      ),
+    );
+    expect(
+      [
+        for (final html.Element box in page.querySelectorAll('b'))
+          box.attributes['aria-current'],
+      ],
+      ['page', 'location', 'step', 'true'],
+    );
+  });
+
+  testServer('a field takes several lines', (tester) async {
+    final html.Document page = await _page(
+      tester,
+      const StyledField(
+        lines: 4,
+        value: 'One\n  <two>',
+        name: 'note',
+        placeholder: 'Write',
+        semantics: BoxSemantics(label: 'Note', invalid: true),
+      ),
+    );
+    final html.Element field = page.querySelector('textarea')!;
+    expect(field.text, 'One\n  <two>');
+    expect(
+      {
+        for (final MapEntry(:key, :value) in field.attributes.entries)
+          if (key != 'class') '$key': value,
+      },
+      {
+        'rows': '4',
+        'name': 'note',
+        'placeholder': 'Write',
+        'aria-label': 'Note',
+        'aria-invalid': 'true',
+      },
+    );
+    expect(_rules(page), contains(':where(textarea)'));
+  });
+
   testServer('the page and its boxes come with their rules in front', (
     tester,
   ) async {
@@ -398,6 +612,8 @@ void main() {
     final String dress = page.querySelector('style[data-page]')!.text;
     expect(dress, contains('body{color:#123456}'));
     expect(dress, contains(':focus-visible'));
+    // A family without an italic face slants its upright one, as Flutter does.
+    expect(dress, contains('font-synthesis:style;'));
     expect(_rules(page), contains('{width:9px}'));
   });
 
@@ -411,5 +627,333 @@ void main() {
       ),
     );
     expect('</style'.allMatches(body), hasLength(1));
+  });
+
+  testServer('a box draws a piece before and after its children', (
+    tester,
+  ) async {
+    expect(
+      await _look(tester, const [
+        BoxStyle(
+          position: BoxPosition.relative,
+          before: BoxPiece(BoxStyle(opacity: .3), text: '"/" '),
+          after: BoxPiece(
+            BoxStyle(
+              width: Length.px(2),
+              on: [BoxOn(BoxWhen.current, BoxStyle(width: Length.px(9)))],
+            ),
+          ),
+        ),
+        BoxStyle(
+          on: [
+            BoxOn(
+              BoxWhen.hovered,
+              BoxStyle(before: BoxPiece(BoxStyle(opacity: 1))),
+            ),
+          ],
+        ),
+      ]),
+      '.x{position:relative}'
+      r'.x::before{content:"\22 /\22  ";content:"\22 /\22  " / "";'
+      'box-sizing:border-box;opacity:0.3}'
+      '.x:where(:hover)::before{opacity:1}'
+      '.x::after{content:"";box-sizing:border-box;width:2px}'
+      '.x:where([aria-current]:not([aria-current=false]))::after{width:9px}',
+    );
+  });
+
+  testServer('a piece is there under each condition that brings it', (
+    tester,
+  ) async {
+    const BoxPiece bare = BoxPiece(BoxStyle(opacity: .5));
+    const BoxStyle states = BoxStyle(
+      on: [
+        BoxOn(
+          BoxWhen.hovered,
+          BoxStyle(before: BoxPiece(BoxStyle(), text: 'A')),
+        ),
+        BoxOn(BoxWhen.focusWithin, BoxStyle(before: bare)),
+      ],
+    );
+    const String empty = '{content:"";box-sizing:border-box}';
+    expect(
+      await _look(tester, const [states]),
+      '.x:where(:focus-within)::before$empty'
+      '.x:where(:hover)::before'
+      '{content:"A";content:"A" / "";box-sizing:border-box}'
+      '.x:where(:focus-within)::before{opacity:0.5}',
+    );
+    expect(
+      await _look(tester, const [BoxStyle(before: bare), states]),
+      '.x::before{content:"";box-sizing:border-box;opacity:0.5}'
+      '.x:where(:hover)::before{content:"A";content:"A" / ""}'
+      '.x:where(:focus-within)::before{opacity:0.5}',
+    );
+  });
+
+  testServer('the end of a box fades until it has scrolled there', (
+    tester,
+  ) async {
+    final String css = await _look(tester, const [
+      BoxStyle(
+        scrollFade: ScrollFade(56),
+        on: [BoxOn(BoxWhen.focusWithin, BoxStyle(scrollFade: ScrollFade.none))],
+      ),
+    ]);
+    expect(css, contains('mask-image:linear-gradient(#000 calc(100% - 56px)'));
+    expect(css, contains('animation-timeline:scroll(self)'));
+    expect(
+      css,
+      contains(':where(:focus-within){mask-image:none;animation:none}'),
+    );
+  });
+
+  testServer('a fade takes the place of a mask, and a later style its own', (
+    tester,
+  ) async {
+    const BoxStyle dots = BoxStyle(
+      mask: [
+        PictureFill(
+          'dots.png',
+          place: FillPlace(width: Length.px(8), repeat: false),
+        ),
+      ],
+    );
+    const BoxStyle spin = BoxStyle(
+      animation: BoxAnimation([
+        BoxFrame(1, BoxStyle(opacity: 0)),
+      ], duration: Duration(seconds: 1)),
+    );
+    BoxStyle hovered(BoxStyle style) =>
+        BoxStyle(on: [BoxOn(BoxWhen.hovered, style)]);
+    const BoxStyle fade = BoxStyle(scrollFade: ScrollFade(40));
+    expect(
+      await _look(tester, [dots, hovered(fade)]),
+      contains(
+        '.x:where(:hover){mask-size:auto;mask-repeat:repeat;'
+        'mask-image:linear-gradient(',
+      ),
+    );
+    expect(
+      await _look(tester, [fade, hovered(dots)]),
+      allOf(
+        contains('.x:where(:hover){mask-image:url("dots.png");'),
+        contains('mask-repeat:no-repeat;animation:none}'),
+      ),
+    );
+    expect(
+      await _look(tester, [fade, hovered(spin)]),
+      contains('.x:where(:hover){mask-image:none;animation:ab-'),
+    );
+    expect(
+      await _look(tester, [fade, hovered(const BoxStyle(opacity: .5))]),
+      endsWith('.x:where(:hover){opacity:0.5}'),
+    );
+  });
+
+  testServer('a ground stays inside its border', (tester) async {
+    expect(
+      await _look(tester, const [
+        BoxStyle(
+          background: Color(0xff102030),
+          groundReach: BoxReach.padding,
+          cursor: BoxCursor.zoomOut,
+          display: BoxDisplay.contents,
+        ),
+      ]),
+      '.x{display:contents;background-color:#102030;'
+      'background-clip:padding-box;cursor:zoom-out}',
+    );
+  });
+
+  testServer('a list of choices starts with what is chosen', (tester) async {
+    final html.Document page = await _page(
+      tester,
+      StyledBox(
+        children: [
+          for (final String? value in const [null, '2'])
+            StyledSelect(
+              items: const [
+                SelectItem('1'),
+                SelectItem('2', text: 'Two'),
+                SelectItem('3', disabled: true),
+              ],
+              value: value,
+              placeholder: 'Choose',
+              name: 'count',
+              groups: const ['over'],
+              semantics: const BoxSemantics(label: 'Count'),
+              styles: const [BoxStyle(opacity: 0)],
+            ),
+        ],
+      ),
+    );
+    final List<html.Element> lists = page.querySelectorAll('select');
+    expect(lists.first.attributes, containsPair('aria-label', 'Count'));
+    expect(lists.first.attributes, containsPair('data-group', 'over'));
+    expect(
+      [
+        for (final html.Element list in lists)
+          [
+            for (final html.Element option in list.children)
+              '${option.attributes['value']}=${option.text}'
+                  '${option.attributes.containsKey('selected') ? '*' : ''}'
+                  '${option.attributes.containsKey('disabled') ? '-' : ''}',
+          ].join(' '),
+      ],
+      ['=Choose*- 1=1 2=Two 3=3-', '1=1 2=Two* 3=3-'],
+    );
+  });
+
+  testServer('a list without what is chosen shows nothing of it', (
+    tester,
+  ) async {
+    final html.Document page = await _page(
+      tester,
+      const StyledSelect(
+        items: [
+          SelectItem('1'),
+          SelectItem('1', text: 'Again'),
+        ],
+        value: '7',
+        placeholder: 'Choose',
+      ),
+    );
+    final html.Element list = page.querySelector('select')!;
+    expect(
+      [for (final html.Element option in list.children) option.text],
+      ['', '1', 'Again'],
+    );
+    expect(list.querySelectorAll('[selected]').single, list.children.first);
+  });
+
+  testServer('boxes say what they stand at and which keys they take', (
+    tester,
+  ) async {
+    final html.Document page = await _page(
+      tester,
+      const StyledBox(
+        tag: BoxTag.search,
+        children: [
+          StyledBox(
+            tag: BoxTag.button,
+            semantics: BoxSemantics(
+              role: BoxRole.checkbox,
+              checked: true,
+              mixed: true,
+            ),
+          ),
+          StyledBox(
+            tag: BoxTag.button,
+            semantics: BoxSemantics(
+              role: BoxRole.toggle,
+              checked: false,
+              keys: 'ArrowLeft Delete',
+            ),
+          ),
+          StyledBox(tag: BoxTag.s, children: [TextRun('12')]),
+        ],
+      ),
+    );
+    expect(
+      [
+        for (final html.Element box in page.querySelector('search')!.children)
+          [
+            box.localName,
+            for (final String name in const [
+              'role',
+              'aria-checked',
+              'aria-keyshortcuts',
+            ])
+              box.attributes[name],
+          ].join('|'),
+      ],
+      [
+        'button|checkbox|mixed|null',
+        'button|switch|false|ArrowLeft Delete',
+        's|null|null|null',
+      ],
+    );
+  });
+
+  testServer('a dialog waits for the app that opens it', (tester) async {
+    final html.Document page = await _page(
+      tester,
+      const StyledBox(
+        tag: BoxTag.dialog,
+        semantics: BoxSemantics(label: 'Picture'),
+        children: [TextRun('One')],
+      ),
+    );
+    final html.Element dialog = page.querySelector('dialog')!;
+    expect(dialog.attributes.containsKey('open'), isFalse);
+    expect(dialog.attributes, containsPair('aria-label', 'Picture'));
+    expect(_rules(page), contains('dialog:not([open])'));
+  });
+
+  testServer('pictures, drawings and fields carry the names of their groups', (
+    tester,
+  ) async {
+    final html.Document page = await _page(
+      tester,
+      const StyledBox(
+        children: [
+          StyledImage(
+            '/a.png',
+            alt: '',
+            id: 'cover',
+            groups: ['cover', 'on'],
+            moving: BoxStyle(shift: Shift(x: Length.px(4))),
+          ),
+          StyledDrawing(['M0 0h1'], groups: ['tick']),
+          StyledField(
+            groups: ['ask'],
+            maxLength: 60,
+            keypad: FieldKeypad.address,
+          ),
+        ],
+      ),
+    );
+    final html.Element image = page.querySelector('img')!;
+    expect(image.id, 'cover');
+    expect(image.attributes['data-group'], 'cover on');
+    expect(image.attributes['style'], contains('translate: 4px'));
+    expect(page.querySelector('svg')!.attributes['data-group'], 'tick');
+    final html.Element field = page.querySelector('input')!;
+    expect(field.attributes['data-group'], 'ask');
+    expect(field.attributes['maxlength'], '60');
+    expect(field.attributes['inputmode'], 'url');
+  });
+
+  testServer('a page keeps the room of its bar and spares motion', (
+    tester,
+  ) async {
+    final html.Document page = await _page(
+      tester,
+      const StyledPage(
+        style: BoxStyle(
+          color: Color(0xff123456),
+          scrollPadding: Insets.only(top: Length.px(80)),
+        ),
+        scrollbar: PageScrollbar(
+          thumb: Color(0xff444444),
+          track: Color(0x00000000),
+          keepsRoom: true,
+        ),
+        sparesMotion: true,
+        child: StyledBox(),
+      ),
+    );
+    final String dress = page.querySelector('style[data-page]')!.text;
+    expect(dress, contains('scrollbar-gutter:stable'));
+    expect(dress, contains('html{scroll-padding-top:80px}'));
+    expect(dress, contains('body{color:#123456}'));
+    expect(
+      dress,
+      contains(
+        '@media (prefers-reduced-motion:reduce)'
+        '{*,::before,::after{transition:none!important}}',
+      ),
+    );
   });
 }
