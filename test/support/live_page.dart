@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:js_interop';
+import 'dart:math' as math;
 
 import 'package:arcane_ui/arcane_ui.dart';
 import 'package:arcane_ui_jaspr/styled.dart';
@@ -49,14 +50,28 @@ bool click(String id, [web.MouseEventInit? init]) {
 }
 
 /// Gives the window a size for one test.
+///
+/// The browser may be smaller than that, and what reaches out of it or is
+/// scrolled away with the page around it is not in sight. So the window lies
+/// still at the corner and is drawn as small as it takes.
 void windowSize(int width, int height) {
   final web.HTMLElement frame = web.window.frameElement! as web.HTMLElement;
+  final web.Window around = web.window.parent!;
+  final double scale = [
+    1.0,
+    around.innerWidth / width,
+    around.innerHeight / height,
+  ].reduce(math.min);
   final String before = frame.getAttribute('style') ?? '';
   addTearDown(() => frame.setAttribute('style', before));
   frame.style
     ..setProperty('width', '${width}px', 'important')
     ..setProperty('height', '${height}px', 'important')
-    ..setProperty('border', '0');
+    ..setProperty('border', '0')
+    ..setProperty('position', 'fixed')
+    ..setProperty('inset', '0 auto auto 0')
+    ..setProperty('transform-origin', '0 0')
+    ..setProperty('transform', 'scale($scale)');
 }
 
 /// Shows [children] on a page and hands out its window.

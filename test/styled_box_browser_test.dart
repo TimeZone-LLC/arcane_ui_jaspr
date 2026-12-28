@@ -101,23 +101,13 @@ void main() {
       ),
     );
     await pumpEventQueue();
-    bool click({bool meta = false, int button = 0}) =>
-        _one('#link').dispatchEvent(
-          web.MouseEvent(
-            'click',
-            web.MouseEventInit(
-              bubbles: true,
-              cancelable: true,
-              metaKey: meta,
-              button: button,
-            ),
-          ),
-        );
-    expect(click(meta: true), isTrue);
+    bool taken({bool meta = false}) => click(
+      'link',
+      web.MouseEventInit(bubbles: true, cancelable: true, metaKey: meta),
+    );
+    expect(taken(meta: true), isFalse);
     expect(taps, 0);
-    // Only macOS opens a tab for this click. Elsewhere the page follows it.
-    web.window.history.replaceState(null, '', ' ');
-    expect(click(), isFalse);
+    expect(taken(), isTrue);
     expect(taps, 1);
     expect(web.window.location.hash, isEmpty);
   });

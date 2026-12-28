@@ -255,6 +255,9 @@ void main() {
     const BoxWhen on = BoxWhen.selected, off = BoxWhen.checked;
     const BoxWhen near = BoxWhen.boxAtLeast(Length.px(100));
     const BoxWhen far = BoxWhen.boxAtLeast(Length.px(900));
+    final bool isDark = web.window
+        .matchMedia('(prefers-color-scheme: dark)')
+        .matches;
     final Map<BoxWhen, bool> joined = {
       const BoxWhen.all([yes, on]): true,
       const BoxWhen.all([yes, off]): false,
@@ -275,7 +278,7 @@ void main() {
         on,
       ]): true,
       const BoxWhen.not(BoxWhen.not(on)): true,
-      const BoxWhen.not(BoxWhen.dark): true,
+      const BoxWhen.not(BoxWhen.dark): !isDark,
       const BoxWhen.all([BoxWhen.not(BoxWhen.print), on]): true,
       const BoxWhen.any([BoxWhen.print, BoxWhen.forcedColors]): false,
       BoxWhen.scriptless: false,
