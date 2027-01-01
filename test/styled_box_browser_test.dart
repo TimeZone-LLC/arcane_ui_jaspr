@@ -334,6 +334,59 @@ void main() {
     observer.disconnect();
   });
 
+  testClient('a color with two values follows the page', (tester) async {
+    late void Function(VoidCallback) set;
+    bool dark = false, paged = true;
+    const DuoColor ground = DuoColor(0xfff0f0f0, 0xff101010);
+    const StyledBox box = StyledBox(
+      id: 'box',
+      styles: [
+        BoxStyle(
+          background: ground,
+          color: DuoColor(0xff202020, 0xffe0e0e0),
+          border: BoxLines.all(BoxLine(1, DuoColor(0x80000000, 0x80ffffff))),
+          fills: [
+            LinearFill(90, [ColorStop(ground), ColorStop(Color(0xff336699))]),
+            PictureFill('data:,day', dark: 'data:,night'),
+          ],
+        ),
+      ],
+      children: [
+        StyledDrawing(['M0 0h10v10z'], stroke: 0, fill: ground),
+      ],
+    );
+    tester.pumpComponent(
+      StyledApp(
+        child: Live(
+          () => paged
+              ? StyledPage(style: const BoxStyle(), dark: dark, child: box)
+              : box,
+          (hand) => set = hand,
+        ),
+      ),
+    );
+    await pumpEventQueue();
+    expect(_style('#box', 'background-color'), 'rgb(240, 240, 240)');
+    expect(_style('#box', 'color'), 'rgb(32, 32, 32)');
+    expect(_style('#box', 'border-top-color'), 'rgba(0, 0, 0, 0.5)');
+    expect(_style('#box', 'background-image'), contains('rgb(240, 240, 240)'));
+    expect(_style('#box', 'background-image'), contains('day'));
+    expect(_style('#box path', 'fill'), 'rgb(240, 240, 240)');
+
+    set(() => dark = true);
+    await pumpEventQueue();
+    expect(_style('#box', 'background-color'), 'rgb(16, 16, 16)');
+    expect(_style('#box', 'color'), 'rgb(224, 224, 224)');
+    expect(_style('#box', 'border-top-color'), 'rgba(255, 255, 255, 0.5)');
+    expect(_style('#box', 'background-image'), contains('rgb(16, 16, 16)'));
+    expect(_style('#box', 'background-image'), contains('night'));
+    expect(_style('#box path', 'fill'), 'rgb(16, 16, 16)');
+
+    set(() => paged = false);
+    await pumpEventQueue();
+    expect(_style('#box', 'background-color'), 'rgb(240, 240, 240)');
+  });
+
   testClient('a page dresses the document and leaves nothing behind', (
     tester,
   ) async {

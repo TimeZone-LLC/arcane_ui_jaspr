@@ -531,6 +531,7 @@ String _pageCss(a.StyledPage page) {
   );
   if (focus != null) others.addLayers(a.layersOf([focus]));
   return [
+    'html,::backdrop{${_duoRule(dark: page.dark)}}',
     'html{color-scheme:${page.dark ? 'dark' : 'light'};'
         'min-height:100%;'
         '-webkit-text-size-adjust:100%;text-size-adjust:100%;'

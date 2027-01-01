@@ -17,8 +17,19 @@ String _ratio(double value) {
   return '$value';
 }
 
+/// Each of two values for its kind of page. The page empties the variable of
+/// the other one, so just one of them is left. See [_duoRule].
+String _duo(String light, String dark) =>
+    light == dark ? light : 'var(--ab-day,$light)var(--ab-night,$dark)';
+
+String _duoRule({required bool dark}) =>
+    dark ? '--ab-day: ;--ab-night:initial;' : '--ab-day:initial;--ab-night: ;';
+
 String _tone(a.Color color) {
   if (color is a.TextInk) return 'currentColor';
+  if (color is a.DuoColor) {
+    return _duo(_tone(color.lit(dark: false)), _tone(color.lit(dark: true)));
+  }
   final int value = color.value;
   if (color is a.Tint) {
     return 'rgba(${value >> 16 & 0xff},${value >> 8 & 0xff},${value & 0xff},'
@@ -187,21 +198,27 @@ String _picture(a.BoxFill fill) {
       return 'radial-gradient(${shape.isEmpty ? '' : '$shape,'}'
           '${_stops(fill.stops)})';
     case a.PictureFill():
-      return 'url(${_quoted(fill.source)})';
+      return _duo(
+        'url(${_quoted(fill.source)})',
+        'url(${_quoted(fill.dark ?? fill.source)})',
+      );
     case a.DrawingFill():
-      return 'url(${_quoted(_drawn(fill))})';
+      return _duo(
+        'url(${_quoted(_drawn(fill, fill.color.lit(dark: false)))})',
+        'url(${_quoted(_drawn(fill, fill.color.lit(dark: true)))})',
+      );
   }
 }
 
 /// The address of a drawing, which is the drawing itself.
-String _drawn(a.DrawingFill fill) {
+String _drawn(a.DrawingFill fill, a.Color color) {
   final String side = _count(fill.grid);
   final String paths = [
     for (final String path in fill.paths) "<path d='$path'/>",
   ].join();
   final String drawing =
       "<svg xmlns='http://www.w3.org/2000/svg' width='$side' height='$side' "
-      "viewBox='0 0 $side $side' fill='none' stroke='${_tone(fill.color)}' "
+      "viewBox='0 0 $side $side' fill='none' stroke='${_tone(color)}' "
       "stroke-width='${_count(fill.stroke)}' stroke-linecap='round' "
       "stroke-linejoin='round'>$paths</svg>";
   return 'data:image/svg+xml,'

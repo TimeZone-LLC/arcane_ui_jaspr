@@ -25,6 +25,8 @@ const String _bareBox = '[class^=$_boxClass]$_bareRank';
 /// Takes away what a browser gives a tag. All but the outline of a box in
 /// focus, which shows a reader the place of the keyboard.
 const List<String> _bareRules = [
+  // Boxes without a page show the first of two colors, see [_duoRule].
+  ':where(html){--ab-night: ;}',
   '$_bareBox{box-sizing:border-box;margin:0;padding:0;border:0 solid;'
       'border-radius:0;border-spacing:0;background:none;color:inherit;'
       'font:inherit;letter-spacing:inherit;word-spacing:inherit;'
